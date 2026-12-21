@@ -58,6 +58,7 @@ slice que entrega a função.
 | 3 | 05 | **Caixa do dia**: turno, suprimento, sangria, fechamento com contagem, venda ligada ao turno; Pix no PDV | feito |
 | 3 | 06 | **Tela de venda completa**: entrada com vendedor e turno, teclas de função, finalização à vista e mista, menus, funções do caixa (Ctrl+F) | feito |
 | 3 | 07 | **Empresa e configurações gerais**: cabeçalhos, cupom de 58/80 mm, impressão automática, teto de desconto e taxas por pagamento | feito |
+| 4 | 08 | **Produtos**: cadastro, margem e lucros, histórico de preços, listas de setores, localizações e fabricantes e busca por código interno na venda | feito — foto, grade e ajuste de estoque fora do slice |
 | 4 | 10 | **Clientes**: cadastro completo PF/PJ, busca e tela de clientes | parcial — falta a parte da tela de venda (busca de cliente e cadastro rápido no PDV) |
 
 ## Fases e slices
@@ -77,7 +78,7 @@ e as funções de tela que o slice liga.
 
 | Slice | Entrega | Itens ligados | Depende de |
 |---|---|---|---|
-| 08 | **Produtos**: cadastro completo (custo, margem calculada, atacado, promoção, mínimo, unidade, setor, localização, fabricante, foto), histórico de alterações de preço | `cadastros.produtos`, `cadastros.setores`, `cadastros.localizacoes`, `cadastros.fabricantes`, `cadastros.produtos-grade` | 04 |
+| 08 | **Produtos**: cadastro (custo, margem e lucros calculados, atacado, promoção, estoque crítico, unidade, setor, localização e fabricante), histórico de preços e disponibilidade | `cadastros.produtos`, `cadastros.setores`, `cadastros.localizacoes`, `cadastros.fabricantes` | 04 |
 | 09 | **Estoque**: gerenciar estoque, ajuste auditado, movimentações, consulta de preços, tabela de preços | `estoque.gerenciar`, `estoque.consultar-precos`, `estoque.tabela-precos`, tecla Estoque, F11 do PDV | 08 |
 | 10 | **Clientes**: cadastro (documento, fiador, limite, prazo, PF/PJ), busca no PDV, cadastro rápido no PDV | `cadastros.clientes`, tecla Clientes, F10 do PDV | 04 |
 | 11 | **Funcionários e cargos**: vendedores, cargo, participação no PDV, vendedor do turno | `cadastros.funcionarios`, `cadastros.cargos`, tecla Funcionários | 05 |

@@ -26,7 +26,8 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 
 **Venda**
 
-- Busca de produto por código de barras, código ou nome.
+- Busca de produto por código de barras, código interno ou nome. Produtos
+  indisponíveis não podem ser adicionados à venda.
 - Quantidade inteira ou fracionada (0,5 kg), desconto por item em reais ou
   em porcentagem, cancelamento de item e de venda.
 - Operação inteira pelo teclado: F1 finaliza, F2 cancela a venda, F3 cancela
@@ -72,6 +73,17 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
   pagamento. Só administrador e gerente alteram os dados e as preferências,
   com registro de auditoria.
 
+**Produtos**
+
+- **Cadastros → Produtos**: cadastro e edição por teclado, com busca por
+  descrição, código interno ou código de barras. Não é preciso excluir um
+  produto para retirá-lo da venda: basta marcá-lo como indisponível.
+- Margem e lucros calculados a partir do custo e dos preços de venda e
+  atacado. Alterações de custo e de preços de venda, atacado e promoção
+  ficam no histórico com valor anterior, novo valor, usuário e data.
+- Setores, localizações de itens e fabricantes têm cadastros próprios. O
+  caixa pode consultar produtos; alterações exigem autorização de gerente.
+
 **Clientes**
 
 - Cadastro completo por tela (tecla F6 do início ou Cadastros → Clientes):
@@ -96,8 +108,8 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 
 ## O que ainda não faz
 
-- Cadastro de produtos, funcionários e fornecedores por tela (os itens
-  aparecem no menu, marcados como indisponíveis).
+- Cadastro de funcionários e fornecedores por tela, grade de produtos,
+  fotos e ajuste de estoque.
 - Venda a prazo, parcelamento, pré-venda, orçamento e ordem de serviço.
 - Busca de cliente na venda e cadastro rápido de cliente na tela de venda
   (o cadastro completo já existe na tela de clientes).
@@ -169,7 +181,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-São 312 testes: regras de domínio, serviços com SQLite real, sessão, caixa,
+São 369 testes: regras de domínio, serviços com SQLite real, sessão, caixa,
 teclas e pagamento.
 
 ## Pastas
