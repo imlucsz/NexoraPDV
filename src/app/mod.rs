@@ -11,6 +11,7 @@ pub mod entrada;
 pub mod inicio;
 pub mod pdv_view;
 pub mod portas;
+pub mod produtos;
 pub mod recibo;
 pub mod seed;
 pub mod sessao;

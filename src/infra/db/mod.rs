@@ -7,6 +7,7 @@
 mod clientes_repo;
 mod config_repo;
 pub mod impressao_repo;
+mod produtos_repo;
 pub mod repositorios;
 pub mod usuarios_repo;
 

@@ -1,11 +1,13 @@
-//! Produto cadastrável — mínimo do vertical slice 01.
+//! Produto para venda e cadastro de produtos.
+
+mod cadastro;
+
+pub use cadastro::*;
 
 use super::money::{Money, Qtd};
 use serde::{Deserialize, Serialize};
 
-/// Cadastro mínimo; o cadastro completo (custo, atacado,
-/// lotes, tributação) fica para fases seguintes — `preco_custo` segue
-/// `None` nos itens de venda enquanto lucro não for calculado.
+/// Projeção do cadastro usada pela venda.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Produto {
     /// Chave interna — casa com `ItemVenda.produto_id`.
