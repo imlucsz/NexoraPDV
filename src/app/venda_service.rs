@@ -237,7 +237,6 @@ where
     }
 
     /// Adiciona item. `preco_override` exige Acao::AlterarPrecoItem.
-    /// Persiste rascunho após mutar.
     pub fn adicionar_item(
         &mut self,
         ctx: &OpContexto,
@@ -283,8 +282,10 @@ where
             quantidade,
             preco_override.unwrap_or(produto.preco),
         );
-        venda.adicionar_item(item, ctx.usuario_id)?;
-        self.repo.salvar_rascunho(venda)?;
+        let mut atualizada = venda.clone();
+        atualizada.adicionar_item(item, ctx.usuario_id)?;
+        self.repo.salvar_rascunho(&atualizada)?;
+        *venda = atualizada;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -608,6 +609,7 @@ mod tests {
         produtos: Vec<Produto>,
         rascunhos: HashMap<Uuid, Venda>,
         audit: Vec<&'static str>,
+        falhar_proximo_rascunho: bool,
         falhar_proxima_finalizacao: bool,
         finalizadas: Vec<Venda>,
         finalizar_calls: u32,
@@ -663,6 +665,9 @@ mod tests {
             Ok(None)
         }
         fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio> {
+            if std::mem::take(&mut self.falhar_proximo_rascunho) {
+                return Err(ErroRepositorio::Infra("falha de gravação".into()));
+            }
             self.rascunhos.insert(venda.id, venda.clone());
             Ok(())
         }
@@ -761,6 +766,31 @@ mod tests {
     }
 
     // ---------- testes ----------
+
+    #[test]
+    fn adicionar_item_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = s.iniciar_venda(&c, None).unwrap().id;
+        let eventos = s.rascunhos[&vid].0.eventos.clone();
+        s.repo.falhar_proximo_rascunho = true;
+
+        assert!(matches!(
+            s.adicionar_item(&c, vid, "789", Qtd::UMA, None, None),
+            Err(ErroServicoVenda::Repositorio(ErroRepositorio::Infra(_)))
+        ));
+        assert!(s.rascunhos[&vid].0.itens.is_empty());
+        assert_eq!(s.rascunhos[&vid].0.eventos, eventos);
+
+        let view = s
+            .adicionar_item(&c, vid, "789", Qtd::UMA, None, None)
+            .unwrap();
+        assert_eq!(view.itens.len(), 1);
+        assert_eq!(view.total, Money::reais(8, 99));
+        let gravada = s.venda_por_id(vid).unwrap().unwrap();
+        assert_eq!(gravada.itens, s.rascunhos[&vid].0.itens);
+        assert_eq!(gravada.eventos.len(), eventos.len() + 1);
+    }
 
     #[test]
     fn caixa_cancelar_venda_exige_gerente() {
