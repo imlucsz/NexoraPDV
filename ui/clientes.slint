@@ -1,0 +1,1101 @@
+// ============================================================================
+// NEXORA PDV — tela de Clientes (slice 10).
+// Lista densa com busca no topo + formulário em painel por cima. Toda
+// regra é do Rust (sessao/clientes_tela.rs): a tela ecoa textos prontos
+// e devolve o digitado — cada campo espelha em `campo_editado` para o
+// Rust saber da alteração (ESC com alteração pede confirmação).
+// Caixa: ENTER abre a consulta somente leitura; F1/F4 passam pelo
+// DialogoAutorizacao de sempre.
+//
+// O formulário é componente próprio: elementos dentro de `if` viram
+// subcomponentes no Slint e os ids internos ficam inalcançáveis de
+// fora — com componente a navegação Tab/Enter vive dentro dele.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, Poco, KeyCap, Rotulo, Dica, NxInput, NxSelect, AcaoTecla } from "components.slint";
+import { DialogoAutorizacao } from "dialogos.slint";
+
+// Linha da grade — formatada no Rust.
+export struct ClienteLinha {
+    id: int,
+    codigo: string,
+    nome: string,
+    apelido: string,
+    documento: string,
+    fone: string,
+    limite: string,
+    inativo: bool,
+}
+
+// Espelho dos campos do formulário — valores iniciais na abertura; a
+// digitação volta campo a campo por `campo_editado`.
+export struct ClienteCampos {
+    nome: string,
+    nascimento: string,
+    apelido: string,
+    endereco: string,
+    numero: string,
+    bairro: string,
+    cidade: string,
+    cep: string,
+    uf: string,
+    documento: string,
+    registro: string,
+    telefone: string,
+    celular: string,
+    operadora: string,
+    fiador_nome: string,
+    fiador_telefone: string,
+    limite: string,
+    prazo: string,
+    email: string,
+    site: string,
+    observacoes: string,
+    tipo_fisica: bool,
+    uf_indice: int,
+}
+
+// ----------------------------------------------------------------------------
+// CampoC — input denso do formulário (rótulo 10px + texto numa linha de
+// 44px): o formulário tem 23 campos e precisa caber em 1366x720 sem
+// rolagem — o NxInput padrão (68px) não caberia. Mesma cara de poço.
+// ----------------------------------------------------------------------------
+component CampoC inherits Rectangle {
+    in property <string> rotulo;
+    in property <bool> habilitado: true;
+    in property <bool> direita: false;
+    in property <bool> erro: false;
+    in-out property <string> texto <=> input.text;
+    out property <bool> tem-foco: input.has-focus;
+    callback editado(string);
+    callback aceito;
+    public function focar() { input.focus(); }
+
+    height: 44px;
+    border-radius: 8px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: root.erro ? Nx.danger : (input.has-focus ? Nx.violet : Nx.line);
+    background: Nx.poco;
+    opacity: habilitado ? 1 : 0.6;
+    animate border-color { duration: Fx.estado; }
+
+    Rectangle {
+        x: 8px;
+        y: 0;
+        width: parent.width - 16px;
+        height: 1px;
+        background: #00000080;
+    }
+    VerticalLayout {
+        padding-top: 4px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 0px;
+        Text {
+            height: 14px;
+            text: root.rotulo;
+            font-family: Nx.f-body;
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            color: root.erro ? Nx.danger : Nx.fg-muted;
+        }
+        input := TextInput {
+            vertical-stretch: 1;
+            font-family: Nx.f-mono;
+            font-size: 14px;
+            read-only: !root.habilitado;
+            color: root.habilitado ? Nx.fg : Nx.fg-muted;
+            selection-background-color: Nx.violet;
+            selection-foreground-color: #ffffff;
+            vertical-alignment: center;
+            horizontal-alignment: root.direita ? right : left;
+            accepted => { root.aceito(); }
+            edited => { root.editado(self.text); }
+        }
+    }
+}
+
+// Linha da grade de clientes.
+component LinhaCliente inherits Rectangle {
+    in property <ClienteLinha> item;
+    in property <bool> selecionado: false;
+    height: 30px;
+    background: selecionado ? Nx.violet.with-alpha(0.22) : transparent;
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            text: root.item.codigo;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 52px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.nome;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: root.item.inativo ? Nx.fg-muted : Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.apelido;
+            font-family: Nx.f-body;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 110px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.documento;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 140px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.fone;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 110px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.limite;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg;
+            width: 90px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if root.item.inativo : Text {
+            text: "INATIVO";
+            font-family: Nx.f-body;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            color: Nx.danger;
+            width: 56px;
+            vertical-alignment: center;
+        }
+        if !root.item.inativo : Rectangle { width: 56px; }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// ClientesForm — painel do formulário sobre a lista, com a confirmação
+// de descarte. Cobre a tela inteira (scrim). A navegação Tab/Enter é
+// interna; ESC/F2/F4/F5 sobem como `tecla` para o Rust decidir.
+// ----------------------------------------------------------------------------
+component ClientesForm inherits Rectangle {
+    in property <string> titulo;
+    in property <string> codigo;
+    in property <bool> somente_leitura;
+    in property <ClienteCampos> campos;
+    in property <int> rev;
+    in property <string> erro;
+    in property <string> campo_erro;
+    in property <bool> confirma_descarte;
+    out property <bool> uf_aberta: f-uf.aberta;
+    callback tecla(string);
+    callback campo_editado(string, string);
+    callback salvar();
+    public function fechar_uf() { f-uf.fechar(); }
+
+    width: 100%;
+    height: 100%;
+    background: #00000088;
+    TouchArea { }
+
+    private property <[string]> ufs: [
+        "", "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA",
+        "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO",
+        "RR", "RS", "SC", "SE", "SP", "TO",
+    ];
+
+    // carregamento inicial dos campos a cada geração do formulário.
+    // o painel é recriado a cada abertura e o valor inicial de rev não
+    // conta como mudança — a cópia acontece no timer de nascimento,
+    // quando os bindings de campos já estão estáveis
+    private property <bool> carga_pendente: true;
+
+    function carregar_campos() {
+        f-nome.texto = campos.nome;
+        f-nasc.texto = campos.nascimento;
+        f-apelido.texto = campos.apelido;
+        f-endereco.texto = campos.endereco;
+        f-numero.texto = campos.numero;
+        f-bairro.texto = campos.bairro;
+        f-cidade.texto = campos.cidade;
+        f-cep.texto = campos.cep;
+        f-documento.texto = campos.documento;
+        f-registro.texto = campos.registro;
+        f-telefone.texto = campos.telefone;
+        f-celular.texto = campos.celular;
+        f-operadora.texto = campos.operadora;
+        f-fiador-nome.texto = campos.fiador_nome;
+        f-fiador-fone.texto = campos.fiador_telefone;
+        f-limite.texto = campos.limite;
+        f-prazo.texto = campos.prazo;
+        f-email.texto = campos.email;
+        f-site.texto = campos.site;
+        f-obs.texto = campos.observacoes;
+        f-uf.selecionado = campos.uf_indice;
+    }
+
+    changed rev => {
+        carga_pendente = true;
+        foco-inicial.running = true;
+    }
+
+    foco-inicial := Timer {
+        interval: 70ms;
+        running: true; // nascimento do componente: primeira carga
+        triggered => {
+            self.running = false;
+            if carga_pendente {
+                carga_pendente = false;
+                carregar_campos();
+                f-nome.focar();
+            }
+        }
+    }
+
+    // foco no campo errado após validação
+    changed campo_erro => { if campo_erro != "" { foco-erro.running = true; } }
+    changed erro => { if erro != "" { foco-erro.running = true; } }
+    foco-erro := Timer {
+        interval: 60ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if campo_erro == "nome" { f-nome.focar(); }
+            else if campo_erro == "nascimento" { f-nasc.focar(); }
+            else if campo_erro == "cep" { f-cep.focar(); }
+            else if campo_erro == "uf" { f-uf.focar(); }
+            else if campo_erro == "documento" { f-documento.focar(); }
+            else if campo_erro == "email" { f-email.focar(); }
+            else if campo_erro == "limite" { f-limite.focar(); }
+            else if campo_erro == "prazo" { f-prazo.focar(); }
+        }
+    }
+
+    // Tab/Enter próximo campo, Shift+Tab anterior — ordem do cadastro
+    function navegar(voltar: bool) {
+        f-uf.fechar();
+        if f-nome.tem-foco { if voltar { if somente_leitura { f-obs.focar(); } else { botao-salvar.focus(); } } else { f-nasc.focar(); } return; }
+        if f-nasc.tem-foco { if voltar { f-nome.focar(); } else { f-apelido.focar(); } return; }
+        if f-apelido.tem-foco { if voltar { f-nasc.focar(); } else { f-endereco.focar(); } return; }
+        if f-endereco.tem-foco { if voltar { f-apelido.focar(); } else { f-numero.focar(); } return; }
+        if f-numero.tem-foco { if voltar { f-endereco.focar(); } else { f-bairro.focar(); } return; }
+        if f-bairro.tem-foco { if voltar { f-numero.focar(); } else { f-cidade.focar(); } return; }
+        if f-cidade.tem-foco { if voltar { f-bairro.focar(); } else { f-cep.focar(); } return; }
+        if f-cep.tem-foco { if voltar { f-cidade.focar(); } else { f-uf.focar(); } return; }
+        if f-uf.tem-foco { if voltar { f-cep.focar(); } else { f-documento.focar(); } return; }
+        if f-documento.tem-foco { if voltar { f-uf.focar(); } else { f-registro.focar(); } return; }
+        if f-registro.tem-foco { if voltar { f-documento.focar(); } else { f-telefone.focar(); } return; }
+        if f-telefone.tem-foco { if voltar { f-registro.focar(); } else { f-celular.focar(); } return; }
+        if f-celular.tem-foco { if voltar { f-telefone.focar(); } else { f-operadora.focar(); } return; }
+        if f-operadora.tem-foco { if voltar { f-celular.focar(); } else { f-fiador-nome.focar(); } return; }
+        if f-fiador-nome.tem-foco { if voltar { f-operadora.focar(); } else { f-fiador-fone.focar(); } return; }
+        if f-fiador-fone.tem-foco { if voltar { f-fiador-nome.focar(); } else { f-limite.focar(); } return; }
+        if f-limite.tem-foco { if voltar { f-fiador-fone.focar(); } else { f-prazo.focar(); } return; }
+        if f-prazo.tem-foco { if voltar { f-limite.focar(); } else { f-email.focar(); } return; }
+        if f-email.tem-foco { if voltar { f-prazo.focar(); } else { f-site.focar(); } return; }
+        if f-site.tem-foco { if voltar { f-email.focar(); } else { f-obs.focar(); } return; }
+        if f-obs.tem-foco { if voltar { f-site.focar(); } else { if somente_leitura { f-nome.focar(); } else { botao-salvar.focus(); } } return; }
+        if voltar { f-obs.focar(); } else { f-nome.focar(); }
+    }
+
+    fs-form := FocusScope {
+        width: 100%;
+        height: 100%;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                if f-uf.aberta {
+                    f-uf.fechar();
+                } else {
+                    tecla("ESC"); // fecha confirmação, formulário ou volta
+                }
+                return accept;
+            }
+            if confirma_descarte {
+                if event.text == Key.Return {
+                    tecla("ENTER");
+                }
+                return accept; // o resto morre na confirmação
+            }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                navegar(event.modifiers.shift || event.text == Key.Backtab);
+                return accept;
+            }
+            if event.text == Key.Return {
+                if botao-salvar.has-focus { salvar(); } else { navegar(false); }
+                return accept;
+            }
+            reject
+        }
+        key-pressed(event) => {
+            if confirma_descarte { return accept; }
+            if event.text == Key.F2 { tecla("F2"); }
+            else if event.text == Key.F4 { tecla("F4"); }
+            else if event.text == Key.F5 { tecla("F5"); }
+            accept
+        }
+
+        painel := Plinto {
+            elevado: true;
+            x: 24px;
+            y: 52px;
+            width: parent.width - 48px;
+            height: parent.height - 100px;
+
+            VerticalLayout {
+                x: 18px;
+                y: 12px;
+                width: parent.width - 36px;
+                spacing: 6px;
+
+                // título + código + tipo
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 14px;
+                    Text {
+                        text: titulo;
+                        font-family: Nx.f-head;
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Nx.lavanda;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Código: " + codigo;
+                        font-family: Nx.f-mono;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: campos.tipo_fisica ? "PESSOA FÍSICA [F4]" : "PESSOA JURÍDICA [F5]";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        font-weight: 700;
+                        letter-spacing: 0.8px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // erro de validação em linha
+                if erro != "" : Text {
+                    height: 20px;
+                    text: erro;
+                    font-family: Nx.f-body;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Nx.danger;
+                }
+
+                // campos — ordem do cadastro, 3 por linha
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-nome := CampoC {
+                            horizontal-stretch: 2;
+                            rotulo: "Nome";
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "nome";
+                            editado(t) => { campo_editado("nome", t); }
+                        }
+                        f-nasc := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: campos.tipo_fisica ? "Data de nascimento" : "Data de abertura";
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "nascimento";
+                            editado(t) => { campo_editado("nascimento", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-apelido := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Apelido";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("apelido", t); }
+                        }
+                        f-endereco := CampoC {
+                            horizontal-stretch: 2;
+                            rotulo: "Endereço";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("endereco", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-numero := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Número";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("numero", t); }
+                        }
+                        f-bairro := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Bairro";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("bairro", t); }
+                        }
+                        f-cidade := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Cidade";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("cidade", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-cep := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "CEP";
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "cep";
+                            editado(t) => { campo_editado("cep", t); }
+                        }
+                        f-uf := NxSelect {
+                            horizontal-stretch: 1;
+                            compacto: true;
+                            rotulo: "UF";
+                            opcoes: root.ufs;
+                            vazio: "—";
+                            habilitado: !somente_leitura;
+                            altura-janela: 720px;
+                            escolheu(i) => { campo_editado("uf", root.ufs[i]); }
+                        }
+                        f-documento := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: campos.tipo_fisica ? "CPF" : "CNPJ";
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "documento";
+                            editado(t) => { campo_editado("documento", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-registro := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: campos.tipo_fisica ? "RG" : "Inscrição estadual";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("registro", t); }
+                        }
+                        f-telefone := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Telefone";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("telefone", t); }
+                        }
+                        f-celular := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Celular";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("celular", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-operadora := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Operadora";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("operadora", t); }
+                        }
+                        f-fiador-nome := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Nome do fiador";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("fiador_nome", t); }
+                        }
+                        f-fiador-fone := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Telefone do fiador";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("fiador_telefone", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-limite := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Limite de crédito (R$)";
+                            direita: true;
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "limite";
+                            editado(t) => { campo_editado("limite", t); }
+                        }
+                        f-prazo := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Prazo (dias)";
+                            direita: true;
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "prazo";
+                            editado(t) => { campo_editado("prazo", t); }
+                        }
+                        f-email := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "E-mail";
+                            habilitado: !somente_leitura;
+                            erro: campo_erro == "email";
+                            editado(t) => { campo_editado("email", t); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 44px;
+                        f-site := CampoC {
+                            horizontal-stretch: 1;
+                            rotulo: "Site";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("site", t); }
+                        }
+                        f-obs := CampoC {
+                            horizontal-stretch: 2;
+                            rotulo: "Observações";
+                            habilitado: !somente_leitura;
+                            editado(t) => { campo_editado("observacoes", t); }
+                        }
+                    }
+                }
+
+                // botões
+                HorizontalLayout {
+                    height: 48px;
+                    spacing: 10px;
+                    Rectangle { horizontal-stretch: 1; }
+                    AcaoTecla {
+                        width: 170px;
+                        tecla: "ESC";
+                        rotulo: "Cancelar";
+                        clicou => { tecla("ESC"); }
+                    }
+                    botao-salvar := FocusScope {
+                        width: somente_leitura ? 0px : 190px;
+                        AcaoTecla {
+                            width: 100%;
+                            visible: !somente_leitura;
+                            primario: true;
+                            tecla: "F2";
+                            rotulo: "Salvar";
+                            clicou => { salvar(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // confirmação "Descartar as alterações?"
+        if confirma_descarte : Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000a0;
+            TouchArea { }
+            Plinto {
+                elevado: true;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 420px;
+                height: 150px;
+                VerticalLayout {
+                    x: 24px;
+                    y: 20px;
+                    width: parent.width - 48px;
+                    spacing: 14px;
+                    Text {
+                        text: "Descartar as alterações?";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: Nx.lavanda;
+                    }
+                    Text {
+                        text: "Os campos alterados serão perdidos.";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            KeyCap { k: "ENTER"; }
+                            Text { text: "descartar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            KeyCap { k: "ESC"; }
+                            Text { text: "continuar editando"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ClientesScreen inherits Rectangle {
+    // ---- snapshot formatado no Rust ----
+    in property <string> operador_txt;
+    in property <string> empresa_nome;
+    in property <string> empresa_identificacao;
+    in property <string> termo;
+    in property <[ClienteLinha]> linhas;
+    in property <string> total_txt;
+    in property <string> estado_txt;
+    in property <int>    selecionado;
+    in property <bool>   incluir_inativos;
+    in property <string> aviso;
+    // formulário
+    in property <bool>   form_visivel;
+    in property <string> form_titulo;
+    in property <string> form_codigo;
+    in property <bool>   form_somente_leitura;
+    in property <ClienteCampos> form_campos;
+    in property <int>    form_rev;
+    in property <string> form_erro;
+    in property <string> campo_erro;
+    in property <bool>   confirma_descarte;
+    // autorização do gerente no ato
+    in property <bool>   exige_autorizacao;
+    in property <string> autorizacao_motivo;
+    in property <string> auth_erro;
+
+    callback tecla(string);
+    callback buscar(string);
+    callback buscar_enter();
+    callback campo_editado(string, string);
+    callback salvar();
+    callback autorizar(string, string);
+
+    background: Nx.bg;
+
+    // espelho local do campo de busca — o Rust manda o termo de volta
+    // (F2 limpa); a digitação NÃO é reescrita para não perder o cursor
+    private property <string> termo-local;
+    changed termo => {
+        if termo != termo-local { termo-local = termo; }
+    }
+
+    // o foco morre com inputs destruídos (formulário/autorização) —
+    // devolve à tela um frame depois do fechamento
+    foco-fs := Timer {
+        interval: 50ms;
+        running: false;
+        triggered => {
+            fs.focus();
+            self.running = false;
+        }
+    }
+    changed form_visivel => { if !form_visivel { foco-fs.running = true; } }
+    changed exige_autorizacao => { if !exige_autorizacao { foco-fs.running = true; } }
+
+    aparece := Timer {
+        interval: 60ms;
+        triggered => {
+            fs.focus();
+            aparece.running = false;
+        }
+    }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                if exige_autorizacao {
+                    autorizar("", "");
+                    return accept;
+                }
+                if form_visivel {
+                    return reject; // o formulário trata o próprio ESC
+                }
+                tecla("ESC");
+                return accept;
+            }
+            if !form_visivel && !exige_autorizacao {
+                if event.text == Key.UpArrow { tecla("UP"); return accept; }
+                if event.text == Key.DownArrow { tecla("DOWN"); return accept; }
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            if exige_autorizacao { return accept; } // o diálogo trata
+            if form_visivel { return accept; } // o formulário trata
+            if event.text == Key.F1 { tecla("F1"); }
+            else if event.text == Key.F2 { tecla("F2"); }
+            else if event.text == Key.F3 { busca.focar(); }
+            else if event.text == Key.F4 { tecla("F4"); }
+            else if event.text == Key.F5 { tecla("F5"); }
+            else if event.text == Key.Return && !busca.tem-foco {
+                tecla("ENTER");
+            }
+            accept
+        }
+
+        VerticalLayout {
+            // ----- cabeçalho (48px) — mesma estrutura das outras telas
+            Plinto {
+                raio: 0px;
+                height: 48px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: 100%;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 0px;
+                    Text {
+                        text: "NEXORA";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 6px; }
+                    Text {
+                        text: "PDV";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 500;
+                        letter-spacing: 0.6px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    Rectangle {
+                        width: 1px;
+                        Rectangle {
+                            y: 14px;
+                            width: 1px;
+                            height: parent.height - 28px;
+                            background: Nx.border;
+                        }
+                    }
+                    Rectangle { width: 16px; }
+                    Text {
+                        text: "CLIENTES";
+                        font-family: Nx.f-head;
+                        font-size: 13px;
+                        font-weight: 600;
+                        letter-spacing: 1.8px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if empresa_nome != "" : Text {
+                        text: empresa_nome + (empresa_identificacao != "" ? " · " + empresa_identificacao : "");
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        max-width: 520px;
+                    }
+                    Rectangle { width: 16px; }
+                    Text {
+                        text: operador_txt;
+                        font-family: Nx.f-mono;
+                        font-size: 12px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ----- corpo: busca + grade -----
+            Rectangle {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        height: 48px;
+                        busca := NxInput {
+                            compacto: true;
+                            horizontal-stretch: 1;
+                            rotulo: "";
+                            placeholder: "Nome, apelido, documento ou telefone";
+                            habilitado: !form_visivel;
+                            texto <=> root.termo-local;
+                            editado(t) => { root.buscar(t); }
+                            aceito => { root.buscar_enter(); }
+                        }
+                        if aviso != "" : Plinto {
+                            width: aviso-txt.preferred-width + 28px;
+                            aviso-txt := Text {
+                                x: 14px;
+                                width: parent.width - 28px;
+                                text: aviso;
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                color: Nx.ok;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // grade ou estado vazio
+                    Rectangle {
+                        vertical-stretch: 1;
+                        if linhas.length == 0 : VerticalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            Text {
+                                text: estado_txt;
+                                font-family: Nx.f-body;
+                                font-size: 15px;
+                                color: Nx.fg-muted;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: total_txt;
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                color: Nx.fg-muted;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        if linhas.length > 0 : VerticalLayout {
+                            spacing: 0px;
+                            Rectangle {
+                            height: 24px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                Rotulo { text: "CÓDIGO"; width: 52px; font-size: 10px; }
+                                Rotulo { text: "NOME"; horizontal-stretch: 1; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "APELIDO"; width: 110px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "DOCUMENTO"; width: 140px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "TELEFONE"; width: 110px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "LIMITE"; width: 90px; font-size: 10px; horizontal-alignment: right; }
+                                Rectangle { width: 56px; }
+                            }
+                            Rectangle {
+                                x: 12px;
+                                y: parent.height - 1px;
+                                width: parent.width - 24px;
+                                height: 1px;
+                                background: Nx.line;
+                            }
+                        }
+                            Rectangle {
+                            vertical-stretch: 1;
+                            clip: true;
+                            // rolagem simples ancorada na seleção: a linha
+                            // selecionada fica sempre visível
+                            private property <length> linha-h: 30px;
+                            private property <length> deslocamento:
+                                max(0px, (selecionado + 1) * linha-h - self.height + 8px);
+                            grade := VerticalLayout {
+                                y: -parent.deslocamento;
+                                width: 100%;
+                                spacing: 0px;
+                                for item[idx] in linhas : LinhaCliente {
+                                    item: item;
+                                    selecionado: idx == root.selecionado;
+                                }
+                            }
+                            if estado_txt != "" : Rectangle {
+                                y: 0;
+                                height: 24px;
+                                width: 100%;
+                                background: Nx.warn.with-alpha(0.12);
+                                Text {
+                                    x: 12px;
+                                    text: estado_txt;
+                                    font-family: Nx.f-body;
+                                    font-size: 12px;
+                                    color: Nx.warn;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            }
+                        }
+                    }
+
+                    // contador/estado com resultado
+                    if linhas.length > 0 : Text {
+                        height: 20px;
+                        text: total_txt + (incluir_inativos ? " · mostrando inativos" : "");
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                    }
+                }
+            }
+
+            // ----- rodapé de dicas (camada lista ou formulário)
+            Plinto {
+                raio: 0px;
+                height: 34px;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    width: 100%;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    spacing: 16px;
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F1"; }
+                        }
+                        Text { text: "novo"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F2"; }
+                        }
+                        Text { text: "todos"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F3"; }
+                        }
+                        Text { text: "localizar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F4"; }
+                        }
+                        Text { text: "inativar/reativar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F5"; }
+                        }
+                        Text { text: "inativos"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "ENTER"; }
+                        }
+                        Text { text: "alterar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if !form_visivel : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "↑↓"; }
+                        }
+                        Text { text: "selecionar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if form_visivel && !form_somente_leitura : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F2"; }
+                        }
+                        Text { text: "salvar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if form_visivel && !form_somente_leitura : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F4"; }
+                        }
+                        Text { text: "pessoa física"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    if form_visivel && !form_somente_leitura : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F5"; }
+                        }
+                        Text { text: "pessoa jurídica"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "ESC"; }
+                        }
+                        Text { text: form_visivel ? "cancelar" : "início"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    }
+                    Rectangle { width: 8px; }
+                }
+            }
+        }
+
+        // ----- formulário em painel sobre a lista -----
+        if form_visivel : form := ClientesForm {
+            titulo: form_titulo;
+            codigo: form_codigo;
+            somente_leitura: form_somente_leitura;
+            campos: form_campos;
+            rev: form_rev;
+            erro: form_erro;
+            campo_erro: campo_erro;
+            confirma_descarte: root.confirma_descarte;
+            tecla(t) => { root.tecla(t); }
+            campo_editado(campo, texto) => { root.campo_editado(campo, texto); }
+            salvar => { root.salvar(); }
+        }
+
+        // autorização de gerente no ato (caixa)
+        if exige_autorizacao : DialogoAutorizacao {
+            motivo: autorizacao_motivo;
+            erro: auth_erro;
+            autorizar(login, senha) => { root.autorizar(login, senha); }
+        }
+    }
+}

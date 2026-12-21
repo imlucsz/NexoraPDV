@@ -42,6 +42,10 @@ use super::ui_bridge::{ErroBridge, PdvBridge, ESTACAO_ID};
 use super::usuarios::ServicoUsuarios;
 use super::venda_service::OpContexto;
 
+mod clientes_tela;
+
+pub use clientes_tela::ClientesTela;
+
 /// Função aberta por cima da venda (CTRL+F, slice 06) — camada da
 /// SESSÃO, porque entrada/retirada passam pelo ServicoCaixa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +84,7 @@ pub enum TelaSessao {
     Inicio,
     Pdv,
     Caixa,
+    Clientes,
 }
 
 /// Lista visível no painel direito da tela Caixa (slice 05) — definida
@@ -205,6 +210,16 @@ pub struct Sessao {
     /// Com operador autenticado: true = tela Caixa por cima da Inicio
     /// (a navegação é Inicio <-> Caixa <-> PDV por ESC/menu).
     em_caixa: bool,
+    /// Com operador autenticado: true = tela Clientes (slice 10) por
+    /// cima da Inicio — mesma navegação do Caixa.
+    em_clientes: bool,
+    /// Estado da tela de clientes (lista + formulário) — módulo filho.
+    clientes: clientes_tela::ClientesState,
+    /// Conexão própria das operações de clientes.
+    clientes_db: Db,
+    /// Geração do formulário de cliente — a UI recarrega os campos
+    /// quando muda (abertura de novo/alteração/consulta).
+    clientes_form_rev: u64,
     /// Lista do painel direito da tela Caixa — menu e teclas F5/F6.
     lista_caixa: ListaCaixa,
     /// Erro apresentável dos diálogos de caixa — vira `caixa_erro` na UI.
@@ -274,6 +289,7 @@ impl Sessao {
         let db_usuarios = Db::abrir(db_path)?;
         let db_consultas = Db::abrir(db_path)?;
         let db_caixa = Db::abrir(db_path)?;
+        let db_clientes = Db::abrir(db_path)?;
         let mut sessao = Self {
             db_path: db_path.to_path_buf(),
             usuarios: ServicoUsuarios::new(db_usuarios),
@@ -282,6 +298,10 @@ impl Sessao {
             pdv: None,
             em_inicio: true,
             em_caixa: false,
+            em_clientes: false,
+            clientes: clientes_tela::ClientesState::default(),
+            clientes_db: db_clientes,
+            clientes_form_rev: 0,
             lista_caixa: ListaCaixa::Movimentos,
             caixa_erro: String::new(),
             caixa_rev: 0,
@@ -316,6 +336,8 @@ impl Sessao {
         if self.pdv.is_some() {
             if self.em_caixa {
                 TelaSessao::Caixa
+            } else if self.em_clientes {
+                TelaSessao::Clientes
             } else if self.em_inicio {
                 TelaSessao::Inicio
             } else {
@@ -392,6 +414,8 @@ impl Sessao {
         }
         if modulo.id == "vender" {
             self.abrir_entrada_vender();
+        } else if modulo.id == "clientes" {
+            self.abrir_clientes();
         } else if modulo.id == "configuracoes" {
             self.acionar_menu("config.gerais");
         } else {
@@ -403,9 +427,13 @@ impl Sessao {
     /// venda em andamento: o rascunho fica guardado na bridge e
     /// reaparece ao voltar (a venda é da estação, não da tela).
     pub fn voltar_inicio(&mut self) {
-        if self.tela() == TelaSessao::Pdv || self.tela() == TelaSessao::Caixa {
+        if self.tela() == TelaSessao::Pdv
+            || self.tela() == TelaSessao::Caixa
+            || self.tela() == TelaSessao::Clientes
+        {
             self.em_inicio = true;
             self.em_caixa = false;
+            self.em_clientes = false;
         }
         self.aviso.clear();
         self.fechar_dialogo();
@@ -453,7 +481,11 @@ impl Sessao {
     /// registra "sessao.logout", fecha a bridge e volta ao login.
     pub fn trocar_operador(&mut self) {
         let tela = self.tela();
-        if tela != TelaSessao::Inicio && tela != TelaSessao::Pdv && tela != TelaSessao::Caixa {
+        if tela != TelaSessao::Inicio
+            && tela != TelaSessao::Pdv
+            && tela != TelaSessao::Caixa
+            && tela != TelaSessao::Clientes
+        {
             return;
         }
         let Some(pdv) = self.pdv.as_mut() else {
@@ -472,6 +504,8 @@ impl Sessao {
         self.pdv = None;
         self.em_inicio = true;
         self.em_caixa = false;
+        self.em_clientes = false;
+        self.clientes = clientes_tela::ClientesState::default();
         self.erro.clear();
         self.aviso.clear();
         self.dialogo = DialogoSessao::Nenhum;
@@ -520,6 +554,7 @@ impl Sessao {
                 }
             }
             TelaSessao::Inicio => self.tecla_inicio(tecla),
+            TelaSessao::Clientes => self.tecla_clientes(tecla),
             // Caixa tem as próprias teclas (slice 05); login/primeiro
             // acesso são formulários puros
             _ => {}
@@ -548,6 +583,7 @@ impl Sessao {
         }
         match at.acao {
             "vender" => self.abrir_modulo("vender"),
+            "clientes" => self.abrir_modulo("clientes"),
             // F11 abre o menu superior — o popup é da tela, que trata
             // a tecla localmente e nem despacha
             "menus" => {}
@@ -635,6 +671,7 @@ impl Sessao {
             "financeiro.caixa-dia.retiradas" => self.abrir_caixa_com_dialogo("retirada"),
             "usuarios.trocar" => self.trocar_operador(),
             "cadastros.empresa" => self.abrir_config(DialogoSessao::Empresa),
+            "cadastros.clientes" => self.abrir_clientes(),
             "config.gerais" | "config.pdv" | "financeiro.taxas-cartoes" => {
                 self.abrir_config(DialogoSessao::Configuracoes);
             }

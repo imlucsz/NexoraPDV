@@ -197,6 +197,94 @@ fn aplicar_caixa(app: &AppWindow, t: &CaixaTela) {
     app.set_caixa_fech_estado(t.fechamento_estado.into());
 }
 
+/// Copia o snapshot da tela de Clientes para as props — textos e
+/// campos já vêm formatados da sessão.
+fn aplicar_clientes(app: &AppWindow, t: &nexora_app::app::sessao::ClientesTela) {
+    let linhas: Vec<ClienteLinha> = t
+        .linhas
+        .iter()
+        .map(|l| ClienteLinha {
+            id: l.id as i32,
+            codigo: l.codigo.clone().into(),
+            nome: l.nome.clone().into(),
+            apelido: l.apelido.clone().into(),
+            documento: l.documento.clone().into(),
+            fone: l.fone.clone().into(),
+            limite: l.limite.clone().into(),
+            inativo: l.inativo,
+        })
+        .collect();
+    app.set_clientes_linhas(ModelRc::new(VecModel::from(linhas)));
+    app.set_clientes_termo(t.termo.clone().into());
+    app.set_clientes_total_txt(t.total_txt.clone().into());
+    app.set_clientes_estado_txt(t.estado_txt.clone().into());
+    app.set_clientes_selecionado(t.selecionado);
+    app.set_clientes_incluir_inativos(t.incluir_inativos);
+    app.set_clientes_aviso(t.aviso.clone().into());
+    let vazio = ClienteCampos::default();
+    let (visivel, titulo, codigo, somente_leitura, campos, rev, erro, campo_erro, confirma) =
+        match &t.form {
+            Some(f) => (
+                true,
+                f.titulo.clone(),
+                f.codigo.clone(),
+                f.somente_leitura,
+                ClienteCampos {
+                    nome: f.campos.nome.clone().into(),
+                    nascimento: f.campos.nascimento.clone().into(),
+                    apelido: f.campos.apelido.clone().into(),
+                    endereco: f.campos.endereco.clone().into(),
+                    numero: f.campos.numero.clone().into(),
+                    bairro: f.campos.bairro.clone().into(),
+                    cidade: f.campos.cidade.clone().into(),
+                    cep: f.campos.cep.clone().into(),
+                    uf: f.campos.uf.clone().into(),
+                    documento: f.campos.documento.clone().into(),
+                    registro: f.campos.registro.clone().into(),
+                    telefone: f.campos.telefone.clone().into(),
+                    celular: f.campos.celular.clone().into(),
+                    operadora: f.campos.operadora.clone().into(),
+                    fiador_nome: f.campos.fiador_nome.clone().into(),
+                    fiador_telefone: f.campos.fiador_telefone.clone().into(),
+                    limite: f.campos.limite.clone().into(),
+                    prazo: f.campos.prazo.clone().into(),
+                    email: f.campos.email.clone().into(),
+                    site: f.campos.site.clone().into(),
+                    observacoes: f.campos.observacoes.clone().into(),
+                    tipo_fisica: f.campos.tipo_fisica,
+                    uf_indice: f.campos.uf_indice,
+                },
+                f.rev as i32,
+                f.erro.clone(),
+                f.campo_erro.clone(),
+                f.confirma_descarte,
+            ),
+            None => (
+                false,
+                String::new(),
+                String::new(),
+                false,
+                vazio,
+                0,
+                String::new(),
+                String::new(),
+                false,
+            ),
+        };
+    app.set_clientes_form_visivel(visivel);
+    app.set_clientes_form_titulo(titulo.into());
+    app.set_clientes_form_codigo(codigo.into());
+    app.set_clientes_form_somente_leitura(somente_leitura);
+    app.set_clientes_form_campos(campos);
+    app.set_clientes_form_rev(rev);
+    app.set_clientes_form_erro(erro.into());
+    app.set_clientes_campo_erro(campo_erro.into());
+    app.set_clientes_confirma_descarte(confirma);
+    app.set_clientes_exige_autorizacao(t.exige_autorizacao);
+    app.set_clientes_autorizacao_motivo(t.autorizacao_motivo.clone().into());
+    app.set_clientes_auth_erro(t.auth_erro.clone().into());
+}
+
 /// Fingerprint do snapshot do caixa — os modelos de lista só são
 /// reenviados ao Slint quando algo muda de verdade (mesma disciplina
 /// dos módulos da tela Inicio: trocar modelo no meio do tratamento de
@@ -291,6 +379,7 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
             TelaSessao::Inicio => "inicio",
             TelaSessao::Pdv => "pdv",
             TelaSessao::Caixa => "caixa",
+            TelaSessao::Clientes => "clientes",
         };
         let dialogo = match s.dialogo() {
             DialogoSessao::Nenhum => "",
@@ -311,7 +400,7 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
     app.set_sessao_tela(tela.clone().into());
     app.set_sessao_erro(erro.into());
     app.set_inicio_aviso(aviso.into());
-    if matches!(tela.as_str(), "inicio" | "pdv") {
+    if matches!(tela.as_str(), "inicio" | "pdv" | "clientes") {
         if let Ok(e) = sessao.borrow().empresa() {
             app.set_empresa_nome(e.nome_exibido().into());
             app.set_empresa_identificacao(
@@ -440,6 +529,12 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
     // reenvia tudo (o turno pode ter mudado pelo PDV ou por outra tela)
     if tela != "caixa" {
         CAIXA_APLICADO.with(|ultimo| *ultimo.borrow_mut() = 0);
+    }
+    // props da tela de Clientes (slice 10) — o snapshot é barato (o
+    // estado já está na sessão; a busca em si NÃO refaz consulta aqui)
+    if tela == "clientes" {
+        let snap = { sessao.borrow().clientes() };
+        aplicar_clientes(app, &snap);
     }
     // props do diálogo "Entrada no caixa" (slice 06) — montadas sempre:
     // por cima da venda, baratas (consultas pequenas por callback)
@@ -853,6 +948,51 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     // ---- callbacks de menu/diÃ¡logo da tela Inicio (slice 04) ----
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_clientes_buscar(move |t| {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().clientes_buscar(&t);
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_clientes_buscar_enter(move || {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().clientes_buscar_enter();
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_clientes_campo(move |campo, texto| {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().clientes_campo(&campo, &texto);
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_clientes_salvar(move || {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().clientes_salvar();
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_clientes_autorizar(move |login, senha| {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().clientes_autorizar(&login, &senha);
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
     {
         let (sessao, weak) = (sessao.clone(), app.as_weak());
         app.on_acionar_menu(move |id| {

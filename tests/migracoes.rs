@@ -11,7 +11,7 @@ use common::*;
 
 /// Versão de schema esperada nesta entrega — atualizar a cada migração
 /// nova commitada (o número é o ledger: 1 = slice 01, 3 = slice 02).
-const VERSAO_ESPERADA: u32 = 6;
+const VERSAO_ESPERADA: u32 = 7;
 
 /// Banco vazio em arquivo: `migrar()` aplica todas -> `user_version` atual;
 /// chamar de novo é no-op sem erro; as tabelas esperadas existem.
@@ -45,6 +45,7 @@ fn migrar_banco_vazio_e_repetir() {
         "audit_log",
         "caixa_eventos",
         "caixa_turnos",
+        "clientes",
         "configuracao",
         "impressao_fila",
         "outbox",

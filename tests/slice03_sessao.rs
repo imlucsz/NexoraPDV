@@ -199,17 +199,17 @@ fn modulo_indisponivel_avisa_e_f2_abre_o_pdv() {
     abrir_caixa_teste(&tmp);
     assert_eq!(sessao.tela(), TelaSessao::Inicio);
 
-    sessao.abrir_modulo("clientes");
+    sessao.abrir_modulo("estoque");
     assert_eq!(sessao.tela(), TelaSessao::Inicio);
     assert!(
-        sessao.aviso().contains("Clientes"),
+        sessao.aviso().contains("Estoque"),
         "aviso: {}",
         sessao.aviso()
     );
 
-    sessao.abrir_modulo("F6"); // mesma coisa pela tecla, maiúscula
+    sessao.abrir_modulo("F1"); // mesma coisa pela tecla, maiúscula
     assert_eq!(sessao.tela(), TelaSessao::Inicio);
-    assert!(sessao.aviso().contains("Clientes"));
+    assert!(sessao.aviso().contains("Estoque"));
 
     sessao.abrir_modulo("f2"); // minúscula também resolve
     assert_eq!(sessao.tela(), TelaSessao::Pdv);

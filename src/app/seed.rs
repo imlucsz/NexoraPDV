@@ -47,6 +47,52 @@ const USUARIOS_DEMO: &[(&str, &str, &str, &str)] = &[
     ("gerente", "Gerente", "9999", "GERENTE"),
 ];
 
+/// Clientes demo. Documentos com dígitos verificadores VÁLIDOS (a tela
+/// de busca por documento depende disso) e dados evidentemente fictícios.
+struct ClienteDemo {
+    tipo: &'static str,
+    nome: &'static str,
+    apelido: &'static str,
+    documento: &'static str,
+    telefone: &'static str,
+    cidade: &'static str,
+    uf: &'static str,
+    limite: i64,
+}
+
+const CLIENTES_DEMO: &[ClienteDemo] = &[
+    ClienteDemo {
+        tipo: "PF",
+        nome: "Ana Souza (demonstração)",
+        apelido: "Ana",
+        documento: "52998224725",
+        telefone: "(11) 0000-0001",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 50_000,
+    },
+    ClienteDemo {
+        tipo: "PF",
+        nome: "Bruno Lima (demonstração)",
+        apelido: "Bruno",
+        documento: "11144477735",
+        telefone: "(11) 0000-0002",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 0,
+    },
+    ClienteDemo {
+        tipo: "PJ",
+        nome: "Padaria Trigo Fictício Ltda (demonstração)",
+        apelido: "Padaria Trigo",
+        documento: "11222333000181",
+        telefone: "(11) 0000-0003",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 200_000,
+    },
+];
+
 /// Semeia produtos + usuários demo. Retorna quantas linhas foram
 /// efetivamente inseridas NESTA execução (0 numa segunda chamada —
 /// idempotência verificável). `db` já deve estar migrado.
@@ -89,6 +135,33 @@ pub fn seed_demo(db: &mut Db) -> Result<usize, ErroSeed> {
         }
     }
 
+    let agora = chrono::Utc::now().timestamp();
+    for c in CLIENTES_DEMO {
+        inseridos += db
+            .conn()
+            .execute(
+                "INSERT INTO clientes
+                 (uuid, tipo, nome, apelido, documento, telefone, cidade, uf,
+                  limite_credito, ativo, criado_em, alterado_em)
+                 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10
+                 WHERE NOT EXISTS
+                     (SELECT 1 FROM clientes WHERE documento = ?5)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    c.tipo,
+                    c.nome,
+                    c.apelido,
+                    c.documento,
+                    c.telefone,
+                    c.cidade,
+                    c.uf,
+                    c.limite,
+                    agora
+                ],
+            )
+            .map_err(infra)?;
+    }
+
     Ok(inseridos)
 }
 
@@ -113,7 +186,7 @@ mod tests {
     fn seed_idempotente_segunda_execucao_nao_duplica() {
         let mut db = db_pronto();
         let n1 = seed_demo(&mut db).unwrap();
-        assert_eq!(n1, 5 + 2); // 5 produtos + 2 usuários
+        assert_eq!(n1, 5 + 2 + 3); // 5 produtos + 2 usuários + 3 clientes
         assert_eq!(conta(&db, "produtos"), 5);
         assert_eq!(conta(&db, "usuarios"), 2);
 
@@ -122,6 +195,7 @@ mod tests {
         assert_eq!(n2, 0);
         assert_eq!(conta(&db, "produtos"), 5);
         assert_eq!(conta(&db, "usuarios"), 2);
+        assert_eq!(conta(&db, "clientes"), 3);
     }
 
     #[test]

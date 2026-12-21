@@ -714,7 +714,11 @@ export component NxSelect inherits Rectangle {
         return false;
     }
 
-    height: 68px; // par com o NxInput padrão
+    // `compacto` (44px): mesmas medidas do campo de texto da grade de
+    // formulário. O padrão de 68px dos diálogos não muda.
+    in property <bool>    compacto: false;
+
+    height: compacto ? 44px : 68px; // par com o NxInput padrão
     z: aberta ? 10 : 0;
     opacity: root.habilitado ? 1 : 0.55;
 
@@ -771,13 +775,15 @@ export component NxSelect inherits Rectangle {
             }
 
             VerticalLayout {
-                padding-top: 9px;
-                padding-bottom: 9px;
-                padding-left: 14px;
+                padding-top: root.compacto ? 4px : 9px;
+                padding-bottom: root.compacto ? 0px : 9px;
+                padding-left: root.compacto ? 12px : 14px;
                 padding-right: 10px;
-                spacing: 2px;
+                spacing: root.compacto ? 0px : 2px;
                 Rotulo {
-                    height: 16px;
+                    height: root.compacto ? 14px : 16px;
+                    font-size: root.compacto ? 9px : 11px;
+                    letter-spacing: root.compacto ? 0.5px : 0.6px;
                     text: root.rotulo;
                 }
                 HorizontalLayout {
@@ -787,7 +793,7 @@ export component NxSelect inherits Rectangle {
                         text: root.selecionado >= 0 && root.selecionado < root.opcoes.length
                             ? root.opcoes[root.selecionado] : root.vazio;
                         font-family: Nx.f-mono;
-                        font-size: 17px;
+                        font-size: root.compacto ? 14px : 17px;
                         font-weight: 500;
                         color: root.selecionado >= 0 ? Nx.fg : Nx.fg-muted;
                         vertical-alignment: center;

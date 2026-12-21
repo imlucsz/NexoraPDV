@@ -39,6 +39,7 @@ pub struct OpContexto {
 
 /// Autorização por exceção (ADR 0008): gerente autorizou no ato.
 /// Verificação de PIN = Fase 2; na slice 1 o chamador atesta id+perfil.
+#[derive(Debug, Clone)]
 pub struct Autorizacao {
     pub autorizante_id: i64,
     pub perfil: Perfil,

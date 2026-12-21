@@ -18,6 +18,8 @@ pub enum Camada {
     AVista,
     Misto,
     Funcoes,
+    Clientes,
+    ClienteForm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +72,7 @@ static TABELA: &[Atalho] = &[
         false,
         true,
     ),
-    a(Inicio, "F6", "clientes", "Clientes", false, true),
+    a(Inicio, "F6", "clientes", "Clientes", true, true),
     a(Inicio, "F7", "funcionarios", "Funcionários", false, true),
     a(Inicio, "F11", "menus", "menus", true, false),
     a(Inicio, "ESC", "sair", "sair", true, false),
@@ -307,6 +309,55 @@ static TABELA: &[Atalho] = &[
         false,
     ),
     a(Funcoes, "ESC", "fechar", "Fechar", true, false),
+    // ---- Clientes (slice 10) — lista ----
+    a(Clientes, "F1", "novo-cliente", "novo cliente", true, false),
+    a(Clientes, "F2", "exibir-todos", "exibir todos", true, false),
+    a(Clientes, "F3", "localizar", "localizar", true, false),
+    a(
+        Clientes,
+        "F4",
+        "inativar-reativar",
+        "inativar/reativar",
+        true,
+        false,
+    ),
+    a(
+        Clientes,
+        "F5",
+        "mostrar-inativos",
+        "mostrar inativos",
+        true,
+        false,
+    ),
+    a(
+        Clientes,
+        "ENTER",
+        "alterar-selecionado",
+        "alterar",
+        true,
+        false,
+    ),
+    a(Clientes, "↑↓", "selecionar", "selecionar", true, false),
+    a(Clientes, "ESC", "voltar-inicio", "início", true, false),
+    // ---- Clientes — formulário ----
+    a(ClienteForm, "F2", "salvar", "salvar", true, false),
+    a(
+        ClienteForm,
+        "F4",
+        "pessoa-fisica",
+        "pessoa física",
+        true,
+        false,
+    ),
+    a(
+        ClienteForm,
+        "F5",
+        "pessoa-juridica",
+        "pessoa jurídica",
+        true,
+        false,
+    ),
+    a(ClienteForm, "ESC", "cancelar", "cancelar", true, false),
 ];
 
 /// A tabela inteira — imutável, vive no binário.

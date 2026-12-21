@@ -58,6 +58,7 @@ slice que entrega a função.
 | 3 | 05 | **Caixa do dia**: turno, suprimento, sangria, fechamento com contagem, venda ligada ao turno; Pix no PDV | feito |
 | 3 | 06 | **Tela de venda completa**: entrada com vendedor e turno, teclas de função, finalização à vista e mista, menus, funções do caixa (Ctrl+F) | feito |
 | 3 | 07 | **Empresa e configurações gerais**: cabeçalhos, cupom de 58/80 mm, impressão automática, teto de desconto e taxas por pagamento | feito |
+| 4 | 10 | **Clientes**: cadastro completo PF/PJ, busca e tela de clientes | parcial — falta a parte da tela de venda (busca de cliente e cadastro rápido no PDV) |
 
 ## Fases e slices
 

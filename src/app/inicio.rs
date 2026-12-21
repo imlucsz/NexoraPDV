@@ -61,7 +61,7 @@ pub fn modulos() -> Vec<ModuloInicio> {
             tecla: "F6",
             nome: "Clientes",
             detalhe: "Cadastro e limite de crédito",
-            disponivel: false,
+            disponivel: true,
         },
         ModuloInicio {
             id: "funcionarios",
@@ -164,7 +164,7 @@ pub fn menus() -> Vec<Menu> {
             itens: vec![
                 folha("cadastros.produtos", "Produtos"),
                 folha("cadastros.produtos-grade", "Produtos de Grade"),
-                folha("cadastros.clientes", "Clientes"),
+                folha_disponivel("cadastros.clientes", "Clientes"),
                 folha("cadastros.fornecedores", "Fornecedores"),
                 folha("cadastros.funcionarios", "Funcionários"),
                 folha_disponivel("cadastros.empresa", "Empresa"),
@@ -390,7 +390,7 @@ pub fn menus() -> Vec<Menu> {
                 ItemMenu {
                     id: "usuarios.trocar",
                     rotulo: "Trocar de Usuário",
-                    atalho: "F12",
+                    atalho: "",
                     disponivel: true,
                     filhos: Vec::new(),
                 },
@@ -485,8 +485,9 @@ mod tests {
         teclas.dedup();
         assert_eq!(teclas.len(), 7);
         assert_eq!(ms.iter().filter(|m| m.tecla.is_empty()).count(), 2);
-        assert_eq!(ms.iter().filter(|m| m.disponivel).count(), 2);
+        assert_eq!(ms.iter().filter(|m| m.disponivel).count(), 3);
         assert!(ms[0].disponivel);
+        assert!(ms[5].disponivel);
         assert!(ms[8].disponivel);
     }
     // ---------- catálogo de menus (slice 04) ----------
@@ -564,6 +565,7 @@ mod tests {
         assert_eq!(
             disponiveis,
             vec![
+                "cadastros.clientes",
                 "cadastros.empresa",
                 "vendas.vender",
                 "financeiro.caixa-dia.gerenciar",
@@ -580,15 +582,12 @@ mod tests {
                 "sobre.sobre"
             ]
         );
-        // atalhos só nas duas teclas que funcionam de verdade
+        // atalho só na tecla que funciona de verdade
         let com_atalho: Vec<_> = achata(&ms)
             .into_iter()
             .filter(|i| !i.atalho.is_empty())
             .map(|i| (i.id, i.atalho))
             .collect();
-        assert_eq!(
-            com_atalho,
-            vec![("vendas.vender", "F2"), ("usuarios.trocar", "F12")]
-        );
+        assert_eq!(com_atalho, vec![("vendas.vender", "F2")]);
     }
 }
