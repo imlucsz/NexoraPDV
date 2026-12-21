@@ -48,7 +48,16 @@ export component DialogoConfig inherits FocusScope {
     }
 
     capture-key-pressed(event) => {
-        if event.text == Key.Escape { root.fechar(); return accept; }
+        if event.text == Key.Escape {
+            if largura.aberta || automatico.aberta || politica.aberta {
+                largura.fechar();
+                automatico.fechar();
+                politica.fechar();
+            } else {
+                root.fechar();
+            }
+            return accept;
+        }
         if event.text == Key.Tab || event.text == Key.Backtab {
             root.navegar(event.modifiers.shift || event.text == Key.Backtab);
             return accept;
