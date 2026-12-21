@@ -12,7 +12,7 @@
 mod common;
 
 use nexora_app::app::venda_service::{Autorizacao, ErroServicoVenda};
-use nexora_app::domain::money::{Money, Qtd};
+use nexora_app::domain::money::{Money, MoneyError, Qtd};
 use nexora_app::domain::pagamento::FormaPagamento;
 use nexora_app::domain::permissoes::Perfil;
 use nexora_app::domain::venda::VendaError;
@@ -36,6 +36,81 @@ fn svc_padrao() -> (TempDb, nexora_app::app::venda_service::VendaService<Db>) {
     let (tmp, db) = TempDb::novo();
     produto_padrao(&db);
     (tmp, venda_de_teste(db))
+}
+
+#[test]
+fn totais_fora_da_faixa_nao_mudam_o_rascunho() {
+    let (tmp, db) = TempDb::novo();
+    produto(&db, 1, "max", "Máximo", i64::MAX, 0, true);
+    produto(&db, 2, "meio", "Metade", i64::MAX / 2 + 1, 0, true);
+    produto(&db, 3, "centavo", "Um centavo", 1, 0, true);
+    let mut svc = venda_de_teste(db);
+    let c = ctx(1, 100, Perfil::Caixa);
+    let id = svc.iniciar_venda(&c, None).unwrap().id;
+    let check = tmp.conexao();
+
+    // A própria linha excede a faixa por um centavo.
+    assert!(matches!(
+        svc.adicionar_item(&c, id, "meio", Qtd::unidades(2), None, None),
+        Err(ErroServicoVenda::Venda(VendaError::Money(
+            MoneyError::Overflow
+        )))
+    ));
+    assert_eq!(conta(&check, "venda_itens"), 0);
+
+    let max = svc
+        .adicionar_item(&c, id, "max", Qtd::UMA, None, None)
+        .unwrap();
+    assert_eq!(max.itens.len(), 1);
+    assert_eq!(max.itens[0].total, Money(i64::MAX));
+    assert_eq!(max.total, Money(i64::MAX));
+    let item_id = max.itens[0].item_id;
+
+    // Cada linha cabe; a soma excede a faixa por um centavo.
+    assert!(matches!(
+        svc.adicionar_item(&c, id, "centavo", Qtd::UMA, None, None),
+        Err(ErroServicoVenda::Venda(VendaError::Money(
+            MoneyError::Overflow
+        )))
+    ));
+    assert_eq!(conta(&check, "venda_itens"), 1);
+
+    // As tentativas anteriores tampouco alteraram o rascunho em memória.
+    let descontada = svc
+        .aplicar_desconto_item(&c, id, item_id, Money(1), None)
+        .unwrap();
+    assert_eq!(descontada.total, Money(i64::MAX - 1));
+    let max = svc
+        .adicionar_item(&c, id, "centavo", Qtd::UMA, None, None)
+        .unwrap();
+    assert_eq!(max.total, Money(i64::MAX));
+
+    // Remover o desconto ultrapassaria o máximo novamente.
+    assert!(matches!(
+        svc.aplicar_desconto_item(&c, id, item_id, Money::ZERO, None),
+        Err(ErroServicoVenda::Venda(VendaError::Money(
+            MoneyError::Overflow
+        )))
+    ));
+    let id_str = id.to_string();
+    assert_eq!(
+        sql_i64(&check, "SELECT total FROM vendas WHERE id = ?1", [&id_str]),
+        i64::MAX
+    );
+    let persistida = svc.venda_por_id(id).unwrap().unwrap();
+    assert_eq!(persistida.itens.len(), 2);
+    assert_eq!(
+        persistida
+            .itens
+            .iter()
+            .find(|i| i.id == item_id)
+            .unwrap()
+            .desconto,
+        Money(1)
+    );
+    let memoria = svc.descartar_pagamentos(&c, id).unwrap();
+    assert_eq!(memoria.itens[0].desconto, Money(1));
+    assert_eq!(memoria.total, Money(i64::MAX));
 }
 
 // ------------------------------------------------------------ caso 1

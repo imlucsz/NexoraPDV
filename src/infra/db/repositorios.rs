@@ -297,7 +297,7 @@ impl RepositorioVenda for Db {
                 venda.cliente_id,
                 venda.turno_id,
                 status_txt(venda.status),
-                venda.total().0,
+                venda.total().map_err(infra)?.0,
                 venda.criada_em.timestamp(),
             ],
         )
@@ -605,7 +605,7 @@ impl RepositorioVenda for Db {
                 venda.cliente_id,
                 venda.turno_id,
                 status_txt(venda.status),
-                venda.total().0,
+                venda.total().map_err(infra)?.0,
                 troco.0,
                 venda.criada_em.timestamp(),
                 // data em que a venda conta: a alterada pelas funções
@@ -1743,7 +1743,7 @@ mod tests {
         let mut t2 = t.clone();
         let mut f2 = t2.fechamento.clone().unwrap();
         f2.valor_contado = Money(1);
-        f2.diferenca = Money(1) - f2.saldo_calculado;
+        f2.diferenca = (Money(1) - f2.saldo_calculado).unwrap();
         t2.fechamento = Some(f2);
         let resultado = db.fechar_turno(&t2, Uuid::new_v4());
         assert!(resultado.is_err());

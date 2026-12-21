@@ -6,8 +6,8 @@
 
 use uuid::Uuid;
 
-use crate::domain::money::{Money, Qtd};
-use crate::domain::pagamento::{calcular_troco, FormaPagamento, Pagamento};
+use crate::domain::money::{Money, MoneyError, Qtd};
+use crate::domain::pagamento::{calcular_troco, restante, FormaPagamento, Pagamento};
 use crate::domain::venda::{StatusVenda, TipoEventoVenda, Venda};
 
 /// Linha de item na grade do PDV.
@@ -58,6 +58,7 @@ pub struct VendaPdv {
     pub pagamentos: Vec<Pagamento>,
     pub total: Money,
     pub pago: Money,
+    pub restante: Money,
     pub troco: Money,
 }
 
@@ -76,35 +77,41 @@ pub struct ReciboVenda {
 impl VendaPdv {
     /// Rascunho em memória: os pagamentos acumulados vivem no serviço
     /// (só entram em `venda.pagamentos` dentro de `Venda::finalizar`).
-    pub fn de_rascunho(venda: &Venda, pagamentos: &[Pagamento]) -> Self {
+    pub fn de_rascunho(venda: &Venda, pagamentos: &[Pagamento]) -> Result<Self, MoneyError> {
         Self::montar(venda, pagamentos)
     }
 
-    fn montar(venda: &Venda, pagamentos: &[Pagamento]) -> Self {
-        let total = venda.total();
-        let pago: Money = pagamentos.iter().map(|p| p.valor).sum();
+    fn montar(venda: &Venda, pagamentos: &[Pagamento]) -> Result<Self, MoneyError> {
+        let total = venda.total()?;
+        let pago = pagamentos
+            .iter()
+            .map(|p| p.valor)
+            .sum::<Result<Money, _>>()?;
+        let restante = restante(total, pagamentos)?;
         // Prévia de troco só quando cobre — insuficiente exibe ZERO.
-        let troco = calcular_troco(total, pagamentos).unwrap_or(Money::ZERO);
-        Self {
+        let troco = calcular_troco(total, pagamentos)?.unwrap_or(Money::ZERO);
+        Ok(Self {
             id: venda.id,
             numero_exibido: venda.numero_exibido.clone(),
             status: venda.status,
             itens: venda
                 .itens
                 .iter()
-                .map(|i| ItemPdv {
-                    item_id: i.id,
-                    produto_id: i.produto_id,
-                    // o código é resolvido pelo serviço (dono do repo) —
-                    // a montagem pura não alcança o cadastro
-                    codigo: String::new(),
-                    descricao: i.descricao.clone(),
-                    qtd: i.quantidade,
-                    unit: i.preco_unitario,
-                    desconto: i.desconto,
-                    total: i.total(),
+                .map(|i| {
+                    Ok(ItemPdv {
+                        item_id: i.id,
+                        produto_id: i.produto_id,
+                        // o código é resolvido pelo serviço (dono do repo) —
+                        // a montagem pura não alcança o cadastro
+                        codigo: String::new(),
+                        descricao: i.descricao.clone(),
+                        qtd: i.quantidade,
+                        unit: i.preco_unitario,
+                        desconto: i.desconto,
+                        total: i.total()?,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, MoneyError>>()?,
             cancelados: venda
                 .eventos
                 .iter()
@@ -138,15 +145,18 @@ impl VendaPdv {
             pagamentos: pagamentos.to_vec(),
             total,
             pago,
+            restante,
             troco,
-        }
+        })
     }
 }
 
-impl From<&Venda> for VendaPdv {
+impl TryFrom<&Venda> for VendaPdv {
+    type Error = MoneyError;
+
     /// Mapeamento puro — usa `venda.pagamentos` (preenchidos na finalização;
     /// para rascunho com pagamentos parciais usar `de_rascunho`).
-    fn from(venda: &Venda) -> Self {
+    fn try_from(venda: &Venda) -> Result<Self, Self::Error> {
         Self::montar(venda, &venda.pagamentos)
     }
 }
@@ -168,7 +178,7 @@ mod tests {
             Pagamento::novo(FormaPagamento::Dinheiro, Money::reais(5, 0)),
             Pagamento::novo(FormaPagamento::Dinheiro, Money::reais(6, 0)),
         ];
-        let view = VendaPdv::de_rascunho(&v, &pags);
+        let view = VendaPdv::de_rascunho(&v, &pags).unwrap();
         assert_eq!(view.total, Money(899));
         assert_eq!(view.pago, Money(1100));
         assert_eq!(view.troco, Money(201)); // 11,00 - 8,99 em dinheiro
@@ -191,7 +201,7 @@ mod tests {
         v.adicionar_item(nescau, 100).unwrap();
         v.cancelar_item(id_nescau, 100, "7891000100103").unwrap();
 
-        let view = VendaPdv::de_rascunho(&v, &[]);
+        let view = VendaPdv::de_rascunho(&v, &[]).unwrap();
         assert_eq!(view.itens.len(), 1); // só a coca ativa
         assert_eq!(view.total, Money(899)); // total inalterado pelo cancelado
         assert_eq!(view.cancelados.len(), 1);
@@ -221,7 +231,7 @@ mod tests {
             ts: chrono::Utc::now(),
             payload: serde_json::json!({"item_id": uuid::Uuid::new_v4(), "produto_id": 9, "total": 1500}),
         });
-        let view = VendaPdv::de_rascunho(&v, &[]);
+        let view = VendaPdv::de_rascunho(&v, &[]).unwrap();
         assert_eq!(view.cancelados.len(), 1);
         assert_eq!(view.cancelados[0].descricao, "item cancelado");
         assert_eq!(view.cancelados[0].total, Money(1500));
@@ -239,7 +249,7 @@ mod tests {
             FormaPagamento::CartaoDebito,
             Money::reais(5, 0),
         )];
-        let view = VendaPdv::de_rascunho(&v, &pags);
+        let view = VendaPdv::de_rascunho(&v, &pags).unwrap();
         assert_eq!(view.pago, Money(500));
         assert_eq!(view.troco, Money::ZERO); // insuficiente -> ZERO, não negativo
     }
@@ -261,7 +271,7 @@ mod tests {
             100,
         )
         .unwrap();
-        let view = VendaPdv::from(&v);
+        let view = VendaPdv::try_from(&v).unwrap();
         assert_eq!(view.pago, Money(10000));
         assert_eq!(view.troco, Money::ZERO);
         assert_eq!(view.status, StatusVenda::Finalizada);
