@@ -81,8 +81,8 @@ pub fn modulos() -> Vec<ModuloInicio> {
             id: "configuracoes",
             tecla: "",
             nome: "Configurações",
-            detalhe: "Loja, impressão e cópia de segurança",
-            disponivel: false,
+            detalhe: "Impressão, descontos e taxas",
+            disponivel: true,
         },
     ]
 }
@@ -167,7 +167,7 @@ pub fn menus() -> Vec<Menu> {
                 folha("cadastros.clientes", "Clientes"),
                 folha("cadastros.fornecedores", "Fornecedores"),
                 folha("cadastros.funcionarios", "Funcionários"),
-                folha("cadastros.empresa", "Empresa"),
+                folha_disponivel("cadastros.empresa", "Empresa"),
                 folha("cadastros.cargos", "Cargos"),
                 folha("cadastros.localizacoes", "Localizações de Itens"),
                 folha("cadastros.setores", "Setores"),
@@ -322,7 +322,7 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 folha("financeiro.recebimentos", "Recebimentos"),
-                folha("financeiro.taxas-cartoes", "Taxas de Cartões"),
+                folha_disponivel("financeiro.taxas-cartoes", "Taxas de Cartões"),
             ],
         },
         Menu {
@@ -421,9 +421,9 @@ pub fn menus() -> Vec<Menu> {
             id: "config",
             titulo: "Configurações",
             itens: vec![
-                folha("config.gerais", "Configurações Gerais"),
+                folha_disponivel("config.gerais", "Configurações Gerais"),
                 folha("config.terminal-precos", "Terminal de Preços"),
-                folha("config.pdv", "P.D.V"),
+                folha_disponivel("config.pdv", "P.D.V"),
                 folha("config.limpar-vendedores", "Limpar Vendedores Logados"),
                 folha("config.rede", "Configurações de Rede"),
             ],
@@ -450,7 +450,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalogo_nove_modulos_so_vender_disponivel() {
+    fn catalogo_nove_modulos_com_vender_e_configuracoes_disponiveis() {
         let ms = modulos();
         assert_eq!(ms.len(), 9);
         // ordem exata do catálogo
@@ -485,9 +485,9 @@ mod tests {
         teclas.dedup();
         assert_eq!(teclas.len(), 7);
         assert_eq!(ms.iter().filter(|m| m.tecla.is_empty()).count(), 2);
-        // só vender está disponível — o resto é honestidade, não promessa
-        assert!(ms.iter().filter(|m| m.disponivel).count() == 1);
+        assert_eq!(ms.iter().filter(|m| m.disponivel).count(), 2);
         assert!(ms[0].disponivel);
+        assert!(ms[8].disponivel);
     }
     // ---------- catálogo de menus (slice 04) ----------
 
@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn menus_dez_folhas_disponiveis() {
+    fn menus_quatorze_folhas_disponiveis() {
         let ms = menus();
         let disponiveis: Vec<_> = achata(&ms)
             .into_iter()
@@ -564,6 +564,7 @@ mod tests {
         assert_eq!(
             disponiveis,
             vec![
+                "cadastros.empresa",
                 "vendas.vender",
                 "financeiro.caixa-dia.gerenciar",
                 "financeiro.caixa-dia.fluxo",
@@ -571,8 +572,11 @@ mod tests {
                 "financeiro.caixa-dia.entradas",
                 "financeiro.caixa-dia.inicios",
                 "financeiro.caixa-dia.fechados",
+                "financeiro.taxas-cartoes",
                 "usuarios.trocar",
                 "usuarios.alterar-senha",
+                "config.gerais",
+                "config.pdv",
                 "sobre.sobre"
             ]
         );

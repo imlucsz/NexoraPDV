@@ -20,6 +20,7 @@ use chrono::{Local, NaiveDate};
 use uuid::Uuid;
 
 use crate::domain::caixa::TipoCaixaEvento;
+use crate::domain::config::{ConfigGeral, Empresa};
 use crate::domain::money::Money;
 use crate::domain::permissoes::{pode, Acao};
 use crate::infra::db::Db;
@@ -27,6 +28,7 @@ use crate::infra::db::Db;
 use super::atalhos::{self, Camada};
 use super::caixa_service::{ErroCaixa, ServicoCaixa, SituacaoTurno};
 use super::calculadora::Calculadora;
+use super::config::{self, AlteracaoConfig, ErroConfig, RepositorioConfig};
 use super::entrada::parse_money_ptbr;
 use super::inicio::{
     menus as catalogo_menus, modulos as catalogo_modulos, Menu, ModuloInicio, ResumoVendas,
@@ -146,6 +148,8 @@ pub enum DialogoSessao {
     Nenhum,
     Sobre,
     AlterarSenha,
+    Empresa,
+    Configuracoes,
 }
 
 /// Conteúdo do diálogo Sobre — dados reais da instalação, nada inventado.
@@ -388,6 +392,8 @@ impl Sessao {
         }
         if modulo.id == "vender" {
             self.abrir_entrada_vender();
+        } else if modulo.id == "configuracoes" {
+            self.acionar_menu("config.gerais");
         } else {
             self.aviso = format!("{} ainda não está disponível nesta versão.", modulo.nome);
         }
@@ -593,7 +599,7 @@ impl Sessao {
     }
 
     /// Aciona um item de menu pelo id (folha ou pai). Só age na tela
-    /// Inicio — no PDV a barra de menus não existe. As quatro folhas
+    /// Inicio — no PDV a barra de menus não existe. As folhas
     /// disponíveis têm efeito real; qualquer outra folha conhecida vira
     /// aviso honesto; pai ou id desconhecido não fazem nada.
     pub fn acionar_menu(&mut self, id: &str) {
@@ -628,6 +634,10 @@ impl Sessao {
             "financeiro.caixa-dia.entradas" => self.abrir_caixa_com_dialogo("entrada"),
             "financeiro.caixa-dia.retiradas" => self.abrir_caixa_com_dialogo("retirada"),
             "usuarios.trocar" => self.trocar_operador(),
+            "cadastros.empresa" => self.abrir_config(DialogoSessao::Empresa),
+            "config.gerais" | "config.pdv" | "financeiro.taxas-cartoes" => {
+                self.abrir_config(DialogoSessao::Configuracoes);
+            }
             "usuarios.alterar-senha" => {
                 self.dialogo = DialogoSessao::AlterarSenha;
                 self.dialogo_erro.clear();
@@ -648,6 +658,56 @@ impl Sessao {
     /// Diálogo modal aberto (Nenhum = nenhum).
     pub fn dialogo(&self) -> DialogoSessao {
         self.dialogo
+    }
+
+    fn abrir_config(&mut self, dialogo: DialogoSessao) {
+        let Some(ctx) = self.ctx_caixa() else {
+            return;
+        };
+        let resultado = config::autorizar(&ctx).and_then(|_| match dialogo {
+            DialogoSessao::Empresa => self.empresa().map(|_| ()),
+            _ => self.config_geral().map(|_| ()),
+        });
+        match resultado {
+            Ok(()) => {
+                self.dialogo = dialogo;
+                self.dialogo_erro.clear();
+            }
+            Err(e) => self.aviso = e.to_string(),
+        }
+    }
+
+    pub fn empresa(&self) -> Result<Empresa, ErroConfig> {
+        Ok(self.consultas.empresa()?)
+    }
+
+    pub fn config_geral(&self) -> Result<ConfigGeral, ErroConfig> {
+        Ok(self.consultas.config_geral()?)
+    }
+
+    pub fn salvar_empresa(&mut self, empresa: Empresa) {
+        if self.dialogo == DialogoSessao::Empresa {
+            self.salvar_config(Ok(AlteracaoConfig::Empresa(empresa)));
+        }
+    }
+
+    pub fn salvar_config_geral(&mut self, config: Result<ConfigGeral, ErroConfig>) {
+        if self.dialogo == DialogoSessao::Configuracoes {
+            self.salvar_config(config.map(AlteracaoConfig::Gerais));
+        }
+    }
+
+    fn salvar_config(&mut self, alteracao: Result<AlteracaoConfig, ErroConfig>) {
+        let Some(ctx) = self.ctx_caixa() else {
+            return;
+        };
+        match alteracao.and_then(|a| config::salvar(&mut self.consultas, &ctx, a)) {
+            Ok(()) => {
+                self.fechar_dialogo();
+                self.aviso = "Configurações salvas.".into();
+            }
+            Err(e) => self.dialogo_erro = e.to_string(),
+        }
     }
 
     /// Fecha o diálogo aberto e limpa o erro dele.

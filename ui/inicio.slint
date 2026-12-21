@@ -9,6 +9,7 @@
 
 import { Nx, Fx } from "theme.slint";
 import { Plinto, Poco, KeyCap, Rotulo, NxInput, AcaoTecla, MarcaVoxel, ModuloTecla } from "components.slint";
+import { DialogoConfig, EmpresaForm, GeraisForm } from "config.slint";
 // structs do catálogo de menus (slice 04). O Slint não
 // permite import circular (app.slint já importa este arquivo), então os
 // structs nascem AQUI e app.slint os reexporta — o contrato público
@@ -75,6 +76,12 @@ component LinhaMenu inherits Rectangle {
 }
 
 export component InicioScreen inherits Rectangle {
+    in property <string> empresa_nome;
+    in property <string> empresa_identificacao;
+    in property <EmpresaForm> empresa_form;
+    in property <GeraisForm> gerais_form;
+    callback salvar_empresa(EmpresaForm);
+    callback salvar_gerais(GeraisForm);
     in property <[ModuloInicio]> modulos;
     in property <[MenuRaiz]> menus;
     in property <string> operador_txt;
@@ -344,15 +351,26 @@ export component InicioScreen inherits Rectangle {
                         }
                     }
                     Rectangle { width: 16px; }
-                    Text {
-                        text: "Início";
-                        font-family: Nx.f-body;
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: Nx.fg;
-                        vertical-alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.empresa_nome;
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Nx.fg;
+                            overflow: elide;
+                        }
+                        if root.empresa_identificacao != "" : Text {
+                            text: root.empresa_identificacao;
+                            font-family: Nx.f-body;
+                            font-size: 11px;
+                            color: Nx.fg-muted;
+                            overflow: elide;
+                        }
                     }
-                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle { width: 16px; }
                     Text {
                         text: operador_txt;
                         font-family: Nx.f-body;
@@ -793,6 +811,18 @@ export component InicioScreen inherits Rectangle {
         opacity: sessao_dialogo != "" ? 0.55 : 0;
         animate opacity { duration: Fx.modal; }
         TouchArea {}
+    }
+
+    if sessao_dialogo == "empresa" || sessao_dialogo == "configuracoes" : DialogoConfig {
+        width: 100%;
+        height: 100%;
+        empresa: root.sessao_dialogo == "empresa";
+        empresa_form: root.empresa_form;
+        gerais_form: root.gerais_form;
+        erro: root.dialogo_erro;
+        fechar => { root.fechar_dialogo(); }
+        salvar_empresa(form) => { root.salvar_empresa(form); }
+        salvar_gerais(form) => { root.salvar_gerais(form); }
     }
 
     // ---- Sobre ----

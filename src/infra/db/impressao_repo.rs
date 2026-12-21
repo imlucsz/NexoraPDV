@@ -41,9 +41,9 @@ fn status_de_txt(s: &str) -> Result<StatusImpressao, ErroRepositorio> {
 }
 
 /// Colunas na ordem lida por `row_para_job`.
-const COLUNAS: &str = "id, venda_id, op_uuid, payload, status, tentativas";
+const COLUNAS: &str = "id, venda_id, op_uuid, payload, status, tentativas, aguarda_operador";
 
-type TuplaJob = (i64, String, String, Vec<u8>, String, i64);
+type TuplaJob = (i64, String, String, Vec<u8>, String, i64, bool);
 
 fn row_para_job(r: &Row<'_>) -> rusqlite::Result<TuplaJob> {
     Ok((
@@ -53,6 +53,7 @@ fn row_para_job(r: &Row<'_>) -> rusqlite::Result<TuplaJob> {
         r.get(3)?,
         r.get(4)?,
         r.get(5)?,
+        r.get(6)?,
     ))
 }
 
@@ -64,6 +65,7 @@ fn montar_job(t: TuplaJob) -> Result<JobImpressao, ErroRepositorio> {
         payload_escpos: t.3,
         status: status_de_txt(&t.4)?,
         tentativas: t.5 as u32,
+        aguarda_operador: t.6,
     })
 }
 
@@ -84,14 +86,15 @@ impl RepositorioImpressao for Db {
     /// operação não duplica a fila nem regrava o payload).
     fn enfileirar(&mut self, job: &JobImpressao) -> Result<i64, ErroRepositorio> {
         let r = self.conn().execute(
-            "INSERT INTO impressao_fila (venda_id, op_uuid, payload, status, tentativas)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO impressao_fila (venda_id, op_uuid, payload, status, tentativas, aguarda_operador)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 job.venda_id.to_string(),
                 job.op_uuid.to_string(),
                 job.payload_escpos,
                 status_txt(job.status),
                 job.tentativas,
+                job.aguarda_operador,
             ],
         );
         match r {
@@ -114,7 +117,7 @@ impl RepositorioImpressao for Db {
             .conn()
             .prepare(&format!(
                 "SELECT {COLUNAS} FROM impressao_fila
-                 WHERE status = 'PENDENTE' ORDER BY id LIMIT ?1"
+                 WHERE status = 'PENDENTE' AND aguarda_operador = 0 ORDER BY id LIMIT ?1"
             ))
             .map_err(infra)?;
         let rows = stmt
@@ -137,7 +140,7 @@ impl RepositorioImpressao for Db {
         match status {
             StatusImpressao::Impresso => self.conn().execute(
                 "UPDATE impressao_fila
-                 SET status = 'IMPRESSO', impresso_em = datetime('now'), erro = NULL
+                 SET status = 'IMPRESSO', impresso_em = datetime('now'), erro = NULL, aguarda_operador = 0
                  WHERE id = ?1",
                 [job_id],
             ),
@@ -193,6 +196,7 @@ mod tests {
             payload_escpos: vec![0x1B, b'@', b'O', b'K', 0x1D, b'V', 66, 0],
             status: StatusImpressao::Pendente,
             tentativas: 0,
+            aguarda_operador: false,
         }
     }
 

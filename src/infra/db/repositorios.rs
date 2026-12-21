@@ -11,6 +11,7 @@
 //! unix-segundos, UUIDs em `TEXT`.
 
 use super::Db;
+use crate::app::config::RepositorioConfig;
 use crate::app::inicio::ResumoVendas;
 use crate::app::portas::{
     Auditoria, ConsultaTurno, ConsultaVendas, ConsultaVendedores, ErroRepositorio, EventoAuditoria,
@@ -230,11 +231,16 @@ fn gravar_itens(tx: &Transaction, venda: &Venda) -> Result<(), ErroRepositorio> 
 
 fn gravar_pagamentos(tx: &Transaction, venda: &Venda) -> Result<(), ErroRepositorio> {
     let mut stmt = tx
-        .prepare("INSERT INTO venda_pagamentos (venda_id, forma, valor) VALUES (?1,?2,?3)")
+        .prepare("INSERT INTO venda_pagamentos (venda_id, forma, valor, taxa) VALUES (?1,?2,?3,?4)")
         .map_err(infra)?;
     for p in &venda.pagamentos {
-        stmt.execute(params![venda.id.to_string(), forma_txt(p.forma), p.valor.0])
-            .map_err(infra)?;
+        stmt.execute(params![
+            venda.id.to_string(),
+            forma_txt(p.forma),
+            p.valor.0,
+            p.taxa.0
+        ])
+        .map_err(infra)?;
     }
     Ok(())
 }
@@ -261,6 +267,10 @@ fn gravar_eventos(tx: &Transaction, venda: &Venda) -> Result<(), ErroRepositorio
 }
 
 impl RepositorioVenda for Db {
+    fn config_venda(&self) -> Result<crate::domain::config::ConfigGeral, ErroRepositorio> {
+        self.config_geral()
+    }
+
     /// Upsert do rascunho: venda (sem seq_local/numero_exibido) + itens
     /// substituídos. `op_uuid` fica como placeholder = venda.id até a
     /// finalização, quando o op_uuid real da operação é gravado.
@@ -406,20 +416,25 @@ impl RepositorioVenda for Db {
             let mut stmt = self
                 .conn()
                 .prepare(
-                    "SELECT forma, valor FROM venda_pagamentos WHERE venda_id = ?1 ORDER BY id",
+                    "SELECT forma, valor, taxa FROM venda_pagamentos WHERE venda_id = ?1 ORDER BY id",
                 )
                 .map_err(infra)?;
             let rows = stmt
                 .query_map([id_s.as_str()], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
                 })
                 .map_err(infra)?;
             let mut pagamentos = Vec::new();
             for row in rows {
-                let (forma, valor) = row.map_err(infra)?;
+                let (forma, valor, taxa) = row.map_err(infra)?;
                 pagamentos.push(Pagamento {
                     forma: forma_de_txt(&forma)?,
                     valor: Money(valor),
+                    taxa: Money(taxa),
                 });
             }
             pagamentos

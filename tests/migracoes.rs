@@ -11,7 +11,7 @@ use common::*;
 
 /// Versão de schema esperada nesta entrega — atualizar a cada migração
 /// nova commitada (o número é o ledger: 1 = slice 01, 3 = slice 02).
-const VERSAO_ESPERADA: u32 = 5;
+const VERSAO_ESPERADA: u32 = 6;
 
 /// Banco vazio em arquivo: `migrar()` aplica todas -> `user_version` atual;
 /// chamar de novo é no-op sem erro; as tabelas esperadas existem.
@@ -45,6 +45,7 @@ fn migrar_banco_vazio_e_repetir() {
         "audit_log",
         "caixa_eventos",
         "caixa_turnos",
+        "configuracao",
         "impressao_fila",
         "outbox",
         "produtos",
@@ -119,7 +120,7 @@ fn migracao_0005_preenche_data_do_turno_e_da_venda() {
         )
         .expect("venda v4");
 
-    assert_eq!(db.migrar().unwrap(), 5, "só a 0005 faltava");
+    assert_eq!(db.migrar().unwrap(), VERSAO_ESPERADA);
 
     // a data preenchida é a do timestamp no fuso local — a assertiva
     // compara com o que o próprio SQLite calcula na hora (mesma regra)

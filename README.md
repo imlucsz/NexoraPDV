@@ -9,7 +9,8 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 ![Tela de venda](docs/design/slice-06/02-venda-com-itens.png)
 
 > **Estado:** versão 0.1.0, em desenvolvimento. A venda de balcão e o caixa
-> do dia funcionam de ponta a ponta. Cadastros por tela, crediário,
+> do dia funcionam de ponta a ponta. O cadastro da empresa e as
+> configurações gerais já estão disponíveis. Crediário,
 > relatórios e emissão fiscal ainda não existem. A lista completa está em
 > [O que ainda não faz](#o-que-ainda-não-faz).
 
@@ -54,11 +55,22 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 
 **Cupom e funções do caixa**
 
-- Cupom não fiscal em ESC/POS (80 mm), com fila de impressão gravada em
-  disco.
+- Cupom não fiscal em ESC/POS (58 ou 80 mm), com fila de impressão gravada
+  em disco. A impressão automática ao finalizar pode ser desligada, sem
+  perder o cupom ou a 2ª via.
 - 2ª via pelo número da venda.
 - Alteração da data da venda com autorização, calculadora e tela de
   instruções com todas as teclas.
+
+**Empresa e configurações gerais**
+
+- **Cadastros → Empresa**: nome, documento, endereço e telefone no
+  cabeçalho da tela e do cupom; mensagem no rodapé do cupom.
+- **Configurações → Configurações Gerais**: impressão, teto de desconto
+  por item e política acima do teto (recusar ou pedir senha do gerente).
+- Taxa de débito, crédito e Pix calculada em centavos e gravada por
+  pagamento. Só administrador e gerente alteram os dados e as preferências,
+  com registro de auditoria.
 
 **Registro**
 
@@ -77,6 +89,8 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 - Relatórios.
 - Emissão fiscal (NFC-e). O cupom é um comprovante sem valor fiscal.
 - Impressora física e gaveta: hoje o cupom vai para uma pasta de saída.
+- Lançamento ou conciliação das taxas no caixa: o valor da taxa só fica
+  registrado no pagamento.
 - Várias estações sincronizadas. Cada estação já tem numeração própria e
   fila de eventos, mas o transporte entre elas não foi feito.
 

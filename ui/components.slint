@@ -223,6 +223,7 @@ export component AcaoTecla inherits Rectangle {
     in property <string> rotulo;
     in property <bool>   primario: false;
     in property <bool>   perigo: false;
+    in property <bool>   foco: false;
     // false = aparência esmaecida e clique morto — a GUARDA da ação é
     // sempre do chamador/Rust; aqui é só o espelho visual do estado
     in property <bool>   habilitado: true;
@@ -251,8 +252,8 @@ export component AcaoTecla inherits Rectangle {
         width: 100%;
         height: parent.height - (toque.pressed ? 1px : 3px);
         border-radius: 8px;
-        border-width: primario ? 0px : 1px;
-        border-color: toque.has-hover ? (perigo ? Nx.danger : Nx.violet-hi) : Nx.border;
+        border-width: foco ? 2px : (primario ? 0px : 1px);
+        border-color: foco ? Nx.fg : (toque.has-hover ? (perigo ? Nx.danger : Nx.violet-hi) : Nx.border);
         background: primario
             ? (toque.has-hover
                 ? @linear-gradient(180deg, #9b83ff 0%, #8467ff 100%)
@@ -666,6 +667,7 @@ export component NxSelect inherits Rectangle {
     callback escolheu(int);
     callback abriu(); // a lista abriu pelo clique — sincronia de foco do diálogo
     out property <bool>   aberta: false;
+    out property <bool>   tem-foco: fs.has-focus;
 
     // quantas linhas de 32px cabem entre a base do campo e a borda
     // inferior da janela (com o respiro) — nunca menos de 3, para a

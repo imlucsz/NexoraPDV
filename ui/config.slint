@@ -1,0 +1,234 @@
+import { Nx } from "theme.slint";
+import { AcaoTecla, NxInput, NxSelect, Plinto, Rotulo } from "components.slint";
+
+export struct EmpresaForm { nome: string, documento: string, endereco: string, telefone: string, rodape: string }
+export struct GeraisForm { largura: int, automatico: int, teto: string, politica: int, debito: string, credito: string, pix: string }
+
+export component DialogoConfig inherits FocusScope {
+    in property <bool> empresa;
+    in property <EmpresaForm> empresa_form;
+    in property <GeraisForm> gerais_form;
+    in property <string> erro;
+    callback fechar();
+    callback salvar_empresa(EmpresaForm);
+    callback salvar_gerais(GeraisForm);
+
+    function salvar() {
+        if root.empresa {
+            root.salvar_empresa({ nome: nome.texto, documento: documento.texto,
+                endereco: endereco.texto, telefone: telefone.texto, rodape: rodape.texto });
+        } else {
+            root.salvar_gerais({ largura: largura.selecionado, automatico: automatico.selecionado,
+                teto: teto.texto, politica: politica.selecionado,
+                debito: debito.texto, credito: credito.texto, pix: pix.texto });
+        }
+    }
+
+    function navegar(voltar: bool) {
+        largura.fechar();
+        automatico.fechar();
+        politica.fechar();
+        if root.empresa {
+            if nome.tem-foco { if voltar { botao-salvar.focus(); } else { documento.focar(); } return; }
+            if documento.tem-foco { if voltar { nome.focar(); } else { endereco.focar(); } return; }
+            if endereco.tem-foco { if voltar { documento.focar(); } else { telefone.focar(); } return; }
+            if telefone.tem-foco { if voltar { endereco.focar(); } else { rodape.focar(); } return; }
+            if rodape.tem-foco { if voltar { telefone.focar(); } else { botao-salvar.focus(); } return; }
+            if voltar { rodape.focar(); } else { nome.focar(); }
+        } else {
+            if largura.tem-foco { if voltar { botao-salvar.focus(); } else { automatico.focar(); } return; }
+            if automatico.tem-foco { if voltar { largura.focar(); } else { teto.focar(); } return; }
+            if teto.tem-foco { if voltar { automatico.focar(); } else { politica.focar(); } return; }
+            if politica.tem-foco { if voltar { teto.focar(); } else { debito.focar(); } return; }
+            if debito.tem-foco { if voltar { politica.focar(); } else { credito.focar(); } return; }
+            if credito.tem-foco { if voltar { debito.focar(); } else { pix.focar(); } return; }
+            if pix.tem-foco { if voltar { credito.focar(); } else { botao-salvar.focus(); } return; }
+            if voltar { pix.focar(); } else { largura.focar(); }
+        }
+    }
+
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            if largura.aberta || automatico.aberta || politica.aberta {
+                largura.fechar();
+                automatico.fechar();
+                politica.fechar();
+            } else {
+                root.fechar();
+            }
+            return accept;
+        }
+        if event.text == Key.Tab || event.text == Key.Backtab {
+            root.navegar(event.modifiers.shift || event.text == Key.Backtab);
+            return accept;
+        }
+        if event.text == Key.Return {
+            if botao-salvar.has-focus { root.salvar(); } else { root.navegar(false); }
+            return accept;
+        }
+        reject
+    }
+    key-pressed(event) => {
+        if event.text == " " && botao-salvar.has-focus {
+            root.salvar();
+            return accept;
+        }
+        accept
+    }
+
+    Timer {
+        interval: 60ms;
+        triggered => {
+            if root.empresa { nome.focar(); } else { largura.focar(); }
+            self.running = false;
+        }
+    }
+
+    painel := Plinto {
+        elevado: true;
+        width: root.empresa ? 500px : 640px;
+        height: formulario.preferred-height + 44px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        formulario := VerticalLayout {
+            x: 22px;
+            y: 22px;
+            width: parent.width - 44px;
+            height: self.preferred-height;
+            spacing: 12px;
+
+            Text {
+                text: root.empresa ? "Empresa" : "Configurações gerais";
+                color: Nx.fg;
+                font-family: Nx.f-head;
+                font-size: 20px;
+                font-weight: 700;
+            }
+            Text {
+                text: root.empresa ? "Identificação da empresa nas telas e no cupom."
+                    : "Preferências locais de impressão, descontos e taxas.";
+                font-family: Nx.f-body;
+                font-size: 13px;
+                color: Nx.fg-muted;
+            }
+
+            VerticalLayout {
+                visible: root.empresa;
+                height: root.empresa ? self.preferred-height : 0px;
+                spacing: 8px;
+                nome := NxInput {
+                    rotulo: "NOME";
+                    baixo: true;
+                    texto: root.empresa_form.nome;
+                }
+                documento := NxInput {
+                    rotulo: "DOCUMENTO";
+                    baixo: true;
+                    texto: root.empresa_form.documento;
+                }
+                endereco := NxInput {
+                    rotulo: "ENDEREÇO";
+                    baixo: true;
+                    texto: root.empresa_form.endereco;
+                }
+                telefone := NxInput {
+                    rotulo: "TELEFONE";
+                    baixo: true;
+                    texto: root.empresa_form.telefone;
+                }
+                rodape := NxInput {
+                    rotulo: "MENSAGEM DE RODAPÉ";
+                    baixo: true;
+                    texto: root.empresa_form.rodape;
+                }
+            }
+
+            VerticalLayout {
+                visible: !root.empresa;
+                height: root.empresa ? 0px : self.preferred-height;
+                spacing: 8px;
+
+                Rotulo { text: "IMPRESSÃO"; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    largura := NxSelect {
+                        rotulo: "LARGURA DO CUPOM";
+                        opcoes: ["58 mm", "80 mm"];
+                        selecionado: root.gerais_form.largura;
+                    }
+                    automatico := NxSelect {
+                        rotulo: "IMPRIMIR CUPOM AO FINALIZAR";
+                        opcoes: ["Não", "Sim"];
+                        selecionado: root.gerais_form.automatico;
+                    }
+                }
+                Rotulo { text: "DESCONTOS"; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    teto := NxInput {
+                        rotulo: "TETO POR ITEM (%)";
+                        texto: root.gerais_form.teto;
+                    }
+                    politica := NxSelect {
+                        rotulo: "ACIMA DO TETO";
+                        opcoes: ["Recusar desconto", "Pedir senha do gerente"];
+                        selecionado: root.gerais_form.politica;
+                    }
+                }
+                Rotulo { text: "TAXA POR FORMA DE PAGAMENTO"; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    debito := NxInput {
+                        rotulo: "DÉBITO (%)";
+                        texto: root.gerais_form.debito;
+                    }
+                    credito := NxInput {
+                        rotulo: "CRÉDITO (%)";
+                        texto: root.gerais_form.credito;
+                    }
+                    pix := NxInput {
+                        rotulo: "PIX (%)";
+                        texto: root.gerais_form.pix;
+                    }
+                }
+            }
+            Text {
+                height: 18px;
+                text: root.erro;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                color: Nx.danger;
+                overflow: elide;
+            }
+            Text {
+                text: root.empresa ? "Tab ou Enter: próximo campo   ·   Shift+Tab: voltar"
+                    : "Tab ou Enter: próximo campo   ·   ↑ ↓: mudar opção";
+                font-family: Nx.f-body;
+                font-size: 12px;
+                color: Nx.fg-muted;
+            }
+            botao-salvar := FocusScope {
+                height: 44px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "CANCELAR";
+                        horizontal-stretch: 1;
+                        clicou => { root.fechar(); }
+                    }
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: "SALVAR";
+                        primario: true;
+                        foco: botao-salvar.has-focus;
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicou => { root.salvar(); }
+                    }
+                }
+            }
+        }
+    }
+}

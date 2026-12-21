@@ -17,11 +17,13 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use nexora_app::app::config::{parse_percentual, ErroConfig};
 use nexora_app::app::sessao::{
     CaixaTela, DialogoSessao, EntradaTela, ListaCaixa, Sessao, TelaSessao,
 };
 use nexora_app::app::ui_bridge::{PdvBridge, PdvTela};
 use nexora_app::app::visual::{resolver, NivelVisual};
+use nexora_app::domain::config::{AcimaDoTeto, ConfigGeral, Empresa, LarguraCupom};
 use slint::{ModelRc, VecModel};
 
 slint::include_modules!();
@@ -294,6 +296,8 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
             DialogoSessao::Nenhum => "",
             DialogoSessao::Sobre => "sobre",
             DialogoSessao::AlterarSenha => "alterar-senha",
+            DialogoSessao::Empresa => "empresa",
+            DialogoSessao::Configuracoes => "configuracoes",
         }
         .to_string();
         (
@@ -307,6 +311,45 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
     app.set_sessao_tela(tela.clone().into());
     app.set_sessao_erro(erro.into());
     app.set_inicio_aviso(aviso.into());
+    if matches!(tela.as_str(), "inicio" | "pdv") {
+        if let Ok(e) = sessao.borrow().empresa() {
+            app.set_empresa_nome(e.nome_exibido().into());
+            app.set_empresa_identificacao(
+                [
+                    e.documento.as_str(),
+                    e.endereco.as_str(),
+                    e.telefone.as_str(),
+                ]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+                .into(),
+            );
+            if dialogo == "empresa" && app.get_sessao_dialogo() != "empresa" {
+                app.set_empresa_form(EmpresaForm {
+                    nome: e.nome.into(),
+                    documento: e.documento.into(),
+                    endereco: e.endereco.into(),
+                    telefone: e.telefone.into(),
+                    rodape: e.rodape.into(),
+                });
+            }
+        }
+    }
+    if dialogo == "configuracoes" && app.get_sessao_dialogo() != "configuracoes" {
+        if let Ok(c) = sessao.borrow().config_geral() {
+            app.set_gerais_form(GeraisForm {
+                largura: i32::from(c.largura == LarguraCupom::Mm80),
+                automatico: i32::from(c.impressao_automatica),
+                politica: i32::from(c.acima_do_teto == AcimaDoTeto::PedirGerente),
+                teto: c.teto_desconto.texto().into(),
+                debito: c.taxa_debito.texto().into(),
+                credito: c.taxa_credito.texto().into(),
+                pix: c.taxa_pix.texto().into(),
+            });
+        }
+    }
     app.set_sessao_dialogo(dialogo.into());
     app.set_dialogo_erro(dialogo_erro.into());
     app.set_confirma_sair(sessao.borrow().confirma_sair());
@@ -467,6 +510,26 @@ fn pos_callback(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
         aplicar(app, &t);
     }
     sincronizar_sessao(app, sessao);
+}
+
+fn gerais_da_tela(c: GeraisForm) -> Result<ConfigGeral, ErroConfig> {
+    Ok(ConfigGeral {
+        largura: if c.largura == 0 {
+            LarguraCupom::Mm58
+        } else {
+            LarguraCupom::Mm80
+        },
+        impressao_automatica: c.automatico == 1,
+        acima_do_teto: if c.politica == 1 {
+            AcimaDoTeto::PedirGerente
+        } else {
+            AcimaDoTeto::Recusar
+        },
+        teto_desconto: parse_percentual(&c.teto)?,
+        taxa_debito: parse_percentual(&c.debito)?,
+        taxa_credito: parse_percentual(&c.credito)?,
+        taxa_pix: parse_percentual(&c.pix)?,
+    })
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -815,6 +878,31 @@ fn main() -> Result<(), slint::PlatformError> {
                 sessao
                     .borrow_mut()
                     .alterar_senha(&atual, &nova, &confirmacao);
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_salvar_empresa(move |e| {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().salvar_empresa(Empresa {
+                    nome: e.nome.trim().into(),
+                    documento: e.documento.trim().into(),
+                    endereco: e.endereco.trim().into(),
+                    telefone: e.telefone.trim().into(),
+                    rodape: e.rodape.trim().into(),
+                });
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_salvar_gerais(move |c| {
+            if let Some(app) = weak.upgrade() {
+                sessao.borrow_mut().salvar_config_geral(gerais_da_tela(c));
                 pos_callback(&app, &sessao);
             }
         });

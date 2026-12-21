@@ -24,11 +24,21 @@ pub enum FormaPagamento {
 pub struct Pagamento {
     pub forma: FormaPagamento,
     pub valor: Money,
+    #[serde(default = "taxa_zero")]
+    pub taxa: Money,
+}
+
+fn taxa_zero() -> Money {
+    Money::ZERO
 }
 
 impl Pagamento {
     pub fn novo(forma: FormaPagamento, valor: Money) -> Self {
-        Self { forma, valor }
+        Self {
+            forma,
+            valor,
+            taxa: Money::ZERO,
+        }
     }
 }
 

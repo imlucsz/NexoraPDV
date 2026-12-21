@@ -31,6 +31,7 @@ pub trait RepositorioProduto {
 ///
 /// `finalizar` é O limite transacional: tudo atômico dentro dele (ADR 0007).
 pub trait RepositorioVenda {
+    fn config_venda(&self) -> Result<crate::domain::config::ConfigGeral, ErroRepositorio>;
     /// Upsert do rascunho (venda + itens). Permite crash-recovery
     /// (critério de aceite do slice).
     fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio>;
@@ -156,6 +157,7 @@ pub struct JobImpressao {
     pub payload_escpos: Vec<u8>,
     pub status: StatusImpressao,
     pub tentativas: u32,
+    pub aguarda_operador: bool,
 }
 
 /// Fila de impressão persistida — enfileirar acontece APÓS o commit da

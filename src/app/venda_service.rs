@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
+use crate::domain::config::{AcimaDoTeto, DescontoItem};
 use crate::domain::money::{Money, MoneyError, Qtd};
 use crate::domain::pagamento::{self, FormaPagamento, Pagamento};
 use crate::domain::permissoes::{Acao, Perfil};
@@ -23,8 +24,8 @@ use crate::domain::venda::{ItemVenda, Venda, VendaError};
 use super::autorizacao::exigir;
 use super::pdv_view::{ReciboVenda, VendaPdv};
 use super::portas::{
-    Auditoria, ConsultaTurno, ErroRepositorio, FinalizarResultado, RepositorioProduto,
-    RepositorioVenda,
+    Auditoria, ConsultaTurno, ErroRepositorio, EventoAuditoria, FinalizarResultado,
+    RepositorioProduto, RepositorioVenda,
 };
 
 /// Contexto de operação — toda chamada pública carrega um.
@@ -57,6 +58,8 @@ pub struct ConfigVenda {
 pub enum ErroServicoVenda {
     #[error("ação exige autorização de gerente")]
     NaoAutorizado { acao: Acao },
+    #[error("desconto acima do teto por item ({teto}%)")]
+    DescontoAcimaDoTeto { teto: String },
     #[error(transparent)]
     Venda(#[from] VendaError),
     #[error("produto não encontrado: {termo}")]
@@ -285,14 +288,14 @@ where
         view_resolvida(&self.repo, venda, pags)
     }
 
-    /// Desconto por item em R$ (a UI converte % -> R$; ver venda.rs).
+    /// Desconto por item em valor ou percentual.
     /// Exige Acao::ConcederDesconto.
     pub fn aplicar_desconto_item(
         &mut self,
         ctx: &OpContexto,
         venda_id: Uuid,
         item_id: Uuid,
-        desconto: Money,
+        desconto: impl Into<DescontoItem>,
         auth: Option<&Autorizacao>,
     ) -> Result<VendaPdv, ErroServicoVenda> {
         exigir(ctx, Acao::ConcederDesconto, auth, "venda", &mut self.repo)
@@ -308,19 +311,51 @@ where
             .ok_or(ErroServicoVenda::Venda(VendaError::ItemInexistente))?;
         let mut item = venda.itens[pos].clone();
         let bruto = item.preco_unitario.vezes(item.quantidade)?;
-        if desconto.0 < 0 || desconto > bruto {
+        let desconto = desconto.into();
+        let valor = desconto.valor(bruto)?;
+        if valor.0 < 0 || valor > bruto {
             return Err(ErroServicoVenda::ValorInvalido(format!(
                 "desconto: {}",
-                desconto.0
+                valor.0
             )));
         }
-        item.desconto = desconto;
+        item.desconto = valor;
         Venda::total_itens(
             venda.itens[..pos]
                 .iter()
                 .chain([&item])
                 .chain(&venda.itens[pos + 1..]),
         )?;
+        let config = self.repo.config_venda()?;
+        if desconto.acima_do_teto(bruto, config.teto_desconto)? {
+            if config.acima_do_teto == AcimaDoTeto::Recusar {
+                return Err(ErroServicoVenda::DescontoAcimaDoTeto {
+                    teto: config.teto_desconto.texto(),
+                });
+            }
+            let acao = Acao::AutorizarDescontoAcimaDoTeto;
+            let auth = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
+            self.repo.registrar(EventoAuditoria {
+                estacao_id: ctx.estacao_id,
+                usuario_id: auth.map_or(ctx.usuario_id, |a| a.autorizante_id),
+                evento: if auth.is_some() {
+                    "autorizacao.concedida"
+                } else {
+                    "autorizacao.negada"
+                },
+                entidade: Some("venda"),
+                entidade_id: Some(venda_id.to_string()),
+                payload: serde_json::json!({
+                    "acao": format!("{acao:?}"),
+                    "operador_id": ctx.usuario_id,
+                    "autorizante_id": auth.map(|a| a.autorizante_id),
+                    "item_id": item_id,
+                }),
+            })?;
+            if auth.is_none() {
+                return Err(ErroServicoVenda::NaoAutorizado { acao });
+            }
+        }
         venda.itens[pos] = item;
         self.repo.salvar_rascunho(venda)?;
         view_resolvida(&self.repo, venda, pags)
@@ -484,6 +519,7 @@ where
             return Ok(recibo.clone());
         }
         self.exigir_caixa_aberto(ctx)?;
+        let config = self.repo.config_venda()?;
         let (venda, pags) = self
             .rascunhos
             .get(&venda_id)
@@ -493,7 +529,15 @@ where
         // imediatamente antes da finalização (None = o dia corrente)
         venda.data_venda = self.data_venda;
         // Domínio valida: status, itens, crediário->cliente, cobertura, troco.
-        let troco = venda.finalizar(pags.clone(), ctx.usuario_id)?;
+        let pagamentos = pags
+            .iter()
+            .cloned()
+            .map(|mut p| {
+                p.taxa = config.taxa(p.forma, p.valor)?;
+                Ok(p)
+            })
+            .collect::<Result<Vec<_>, MoneyError>>()?;
+        let troco = venda.finalizar(pagamentos, ctx.usuario_id)?;
         let resultado = self.repo.finalizar(&venda, ctx.op_uuid, troco)?;
         let numero_exibido = match resultado {
             FinalizarResultado::Gravada { numero_exibido, .. }
@@ -601,6 +645,10 @@ mod tests {
     }
 
     impl RepositorioVenda for FakeRepo {
+        fn config_venda(&self) -> Result<crate::domain::config::ConfigGeral, ErroRepositorio> {
+            Ok(crate::domain::config::ConfigGeral::default())
+        }
+
         fn finalizada_por_seq(
             &self,
             _estacao_id: i64,

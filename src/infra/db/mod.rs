@@ -4,6 +4,7 @@
 //! Decisões: ADR 0007 (WAL por estação, nunca em pasta de rede; migrações
 //! `include_str!` para binário único = ADR 0010).
 
+mod config_repo;
 pub mod impressao_repo;
 pub mod repositorios;
 pub mod usuarios_repo;
@@ -30,6 +31,7 @@ const MIGRACOES: &[&str] = &[
     include_str!("migrations/0003_impressao.sql"),
     include_str!("migrations/0004_caixa.sql"),
     include_str!("migrations/0005_turno_identidade.sql"),
+    include_str!("migrations/0006_empresa_config.sql"),
 ];
 
 /// Handle da conexão SQLite da estação. Uma conexão por processo (fluxo
@@ -166,7 +168,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tabelas, 11);
+        assert_eq!(tabelas, 12);
         for nome in ["usuarios", "impressao_fila"] {
             let existe: i64 = db
                 .conn()

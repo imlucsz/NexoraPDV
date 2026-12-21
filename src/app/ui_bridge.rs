@@ -22,6 +22,7 @@ use std::rc::Rc;
 
 use uuid::Uuid;
 
+use crate::domain::config::DescontoItem;
 use crate::domain::money::{Money, Qtd};
 use crate::domain::pagamento::FormaPagamento;
 use crate::domain::permissoes::Acao;
@@ -31,12 +32,13 @@ use crate::infra::db::{Db, InfraError};
 use crate::infra::impressao::SpoolDiretorio;
 
 use super::atalhos::{self, Camada};
+use super::config::{parse_percentual, RepositorioConfig};
 use super::entrada::{parse_money_ptbr, parse_qtd_ptbr};
 use super::pdv_view::{ReciboVenda, VendaPdv};
 use super::portas::{
     DestinoImpressao, ErroRepositorio, RepositorioImpressao, StatusImpressao, Usuario,
 };
-use super::recibo::{DadosEstabelecimento, ReciboDocumento, ServicoImpressao};
+use super::recibo::{ReciboDocumento, ServicoImpressao};
 use super::seed::{seed_demo, ErroSeed};
 use super::usuarios::{ErroAuth, ServicoUsuarios};
 use super::venda_service::{Autorizacao, ConfigVenda, ErroServicoVenda, OpContexto, VendaService};
@@ -76,11 +78,10 @@ pub enum OperacaoPendente {
         venda_id: Uuid,
         item_id: Uuid,
     },
-    /// `valor` já em R$ — a conversão % -> R$ acontece antes de pendurar.
     DescontoItem {
         venda_id: Uuid,
         item_id: Uuid,
-        valor: Money,
+        valor: DescontoItem,
     },
     PrecoItem {
         venda_id: Uuid,
@@ -96,7 +97,7 @@ impl OperacaoPendente {
         match self {
             Self::CancelarVenda { .. } => Acao::CancelarVenda,
             Self::CancelarItem { .. } => Acao::CancelarItem,
-            Self::DescontoItem { .. } => Acao::ConcederDesconto,
+            Self::DescontoItem { .. } => Acao::AutorizarDescontoAcimaDoTeto,
             Self::PrecoItem { .. } => Acao::AlterarPrecoItem,
         }
     }
@@ -106,7 +107,7 @@ impl OperacaoPendente {
         match self {
             Self::CancelarVenda { .. } => "cancelar a venda",
             Self::CancelarItem { .. } => "cancelar o item",
-            Self::DescontoItem { .. } => "aplicar desconto",
+            Self::DescontoItem { .. } => "aplicar desconto acima do teto",
             Self::PrecoItem { .. } => "alterar o preço do item",
         }
     }
@@ -902,6 +903,7 @@ impl PdvBridge {
             payload_escpos: job.payload_escpos,
             status: super::portas::StatusImpressao::Pendente,
             tentativas: 0,
+            aguarda_operador: false,
         };
         self.impressao
             .borrow_mut()
@@ -1101,8 +1103,7 @@ impl PdvBridge {
         }
     }
 
-    /// Desconto por linha: `valor_txt` em R$ ("2,50") ou percentual
-    /// ("10%") — a conversão % -> R$ fica aqui; o serviço só fala R$.
+    /// Desconto por linha: `valor_txt` em R$ ("2,50") ou percentual ("10%").
     /// Exige `Acao::ConcederDesconto`.
     pub fn desconto_item(
         &mut self,
@@ -1114,9 +1115,7 @@ impl PdvBridge {
         let Ok(id) = Uuid::parse_str(item_id.trim()) else {
             return Err(self.falhar(ErroServicoVenda::ValorInvalido(item_id.trim().to_string())));
         };
-        let valor = self
-            .parse_desconto(id, valor_txt)
-            .map_err(|e| self.falhar(e))?;
+        let valor = Self::parse_desconto(valor_txt).map_err(|e| self.falhar(e))?;
         let ctx = self.ctx_usuario();
         match self.servico(|s| s.aplicar_desconto_item(&ctx, vid, id, valor, None)) {
             Ok(view) => {
@@ -1134,22 +1133,14 @@ impl PdvBridge {
         }
     }
 
-    /// "10%" -> R$ sobre o bruto da linha (unit x qtd); senão `parse_money_ptbr`.
-    fn parse_desconto(&self, item_id: Uuid, texto: &str) -> Result<Money, ErroServicoVenda> {
+    fn parse_desconto(texto: &str) -> Result<DescontoItem, ErroServicoVenda> {
         let t = texto.trim();
         if let Some(pct) = t.strip_suffix('%') {
-            let q = parse_qtd_ptbr(pct)?;
-            let bruto = self
-                .view
-                .iter()
-                .flat_map(|v| v.itens.iter())
-                .find(|i| i.item_id == item_id)
-                .map(|i| i.unit.vezes(i.qtd))
-                .ok_or(ErroServicoVenda::Venda(VendaError::ItemInexistente))??;
-            // Qtd em milli-unidades: 1000 milli = 1% = 100 bps
-            Ok(bruto.percent_bps(q.0 / 10)?)
+            parse_percentual(pct)
+                .map(DescontoItem::Percentual)
+                .map_err(|e| ErroServicoVenda::Mensagem(e.to_string()))
         } else {
-            parse_money_ptbr(t)
+            parse_money_ptbr(t).map(DescontoItem::Valor)
         }
     }
 
@@ -1263,66 +1254,73 @@ impl PdvBridge {
     /// renderiza o texto do overlay e enfileira o ESC/POS — a fila e a
     /// impressão NUNCA revertem a venda já gravada (falha vira `erro_txt`).
     fn emitir_recibo(&mut self, recibo: &ReciboVenda, op_uuid: Uuid) {
-        let venda = self
-            .servico(|s| s.venda_por_id(recibo.venda_id))
-            .ok()
-            .flatten();
-        let doc = venda
-            .map(|v| {
-                ReciboDocumento::de_venda(
+        let dados = self.servico(|s| {
+            Ok::<_, ErroServicoVenda>((
+                s.venda_por_id(recibo.venda_id)?,
+                s.repo.empresa()?,
+                s.repo.config_geral()?,
+            ))
+        });
+        self.ultimo_recibo_txt = match dados {
+            Ok((Some(v), empresa, config)) => {
+                match ReciboDocumento::de_venda(
                     &v,
                     &v.pagamentos,
                     recibo.troco,
-                    &dados_estabelecimento(),
+                    &empresa,
                     &self.operador.nome,
-                )
-            })
-            .transpose();
-        self.ultimo_recibo_txt = match doc {
-            Ok(Some(doc)) => {
-                let doc = doc.com_op_uuid(op_uuid);
-                let texto = doc.render_texto(42);
-                // Borrows sequenciais: cada RefCell morre no fim da sua
-                // linha — nunca dois borrow_mut vivos na mesma expressão.
-                let enfileirado = self.impressao.borrow_mut().enfileirar_recibo(&doc);
-                let resultado = match enfileirado {
-                    Err(e) => Err(e.to_string()),
-                    Ok(_) => {
-                        // Borrows sequenciais: cada RefCell morre no fim da
-                        // sua linha — nunca borrow e borrow_mut juntos na
-                        // mesma expressão (RefCell already borrowed).
-                        let processado = self
+                ) {
+                    Ok(doc) => {
+                        let mut doc = doc.com_op_uuid(op_uuid);
+                        doc.largura = config.largura;
+                        let texto = doc.render_texto(config.largura.colunas());
+                        // Borrows sequenciais: cada RefCell morre no fim da sua
+                        // linha — nunca dois borrow_mut vivos na mesma expressão.
+                        let enfileirado = self
                             .impressao
                             .borrow_mut()
-                            .processar_pendentes(&*self.destino, 10)
-                            .map_err(|e| e.to_string());
-                        processado.and_then(|_| {
-                            // Falha do destino marca o job FALHOU mas não
-                            // gera Err — o status do job é a fonte da verdade.
-                            self.impressao
-                                .borrow()
-                                .repo()
-                                .job_da_venda(recibo.venda_id)
-                                .map_err(|e| e.to_string())
-                                .and_then(|job| match job.map(|j| j.status) {
-                                    Some(StatusImpressao::Impresso) => Ok(()),
-                                    Some(_) => Err("destino de impressão falhou".to_string()),
-                                    None => Err("job de impressão não encontrado".to_string()),
+                            .guardar_recibo(&doc, !config.impressao_automatica);
+                        let resultado = match enfileirado {
+                            Err(e) => Err(e.to_string()),
+                            Ok(_) if !config.impressao_automatica => Ok(()),
+                            Ok(_) => {
+                                // Borrows sequenciais: cada RefCell morre no fim da
+                                // sua linha — nunca borrow e borrow_mut juntos na
+                                // mesma expressão (RefCell already borrowed).
+                                let processado = self
+                                    .impressao
+                                    .borrow_mut()
+                                    .processar_pendentes(&*self.destino, 10)
+                                    .map_err(|e| e.to_string());
+                                processado.and_then(|_| {
+                                    // Falha do destino marca o job FALHOU mas não
+                                    // gera Err — o status do job é a fonte da verdade.
+                                    self.impressao
+                                        .borrow()
+                                        .repo()
+                                        .job_da_venda(recibo.venda_id)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|job| match job.map(|j| j.status) {
+                                            Some(StatusImpressao::Impresso) => Ok(()),
+                                            Some(_) => Err("destino de impressão falhou".to_string()),
+                                            None => Err("job de impressão não encontrado".to_string()),
+                                        })
                                 })
-                        })
+                            }
+                        };
+                        if let Err(e) = resultado {
+                            self.erro = format!("venda gravada; impressão falhou: {e}");
+                        }
+                        texto
                     }
-                };
-                if let Err(e) = resultado {
-                    self.erro = format!("venda gravada; impressão falhou: {e}");
+                    Err(e) => {
+                        self.erro = format!("venda gravada; recibo indisponível: {e}");
+                        String::new()
+                    }
                 }
-                texto
             }
-            Ok(None) => {
+            _ => {
                 self.erro = "venda gravada; recibo indisponível".into();
-                String::new()
-            }
-            Err(e) => {
-                self.erro = format!("venda gravada; recibo indisponível: {e}");
                 String::new()
             }
         };
@@ -1696,16 +1694,6 @@ fn status_txt(s: StatusVenda) -> &'static str {
         StatusVenda::Finalizada => "FINALIZADA",
         StatusVenda::Cancelada => "CANCELADA",
         _ => "—",
-    }
-}
-
-/// Identificação do estabelecimento no recibo — dados fixos da instalação
-/// demo; o cadastro de empresa é fase futura (config).
-fn dados_estabelecimento() -> DadosEstabelecimento {
-    DadosEstabelecimento {
-        nome: "NEXORA PDV — LOJA DEMO".into(),
-        doc: String::new(),
-        endereco: String::new(),
     }
 }
 
