@@ -150,6 +150,42 @@ fn recusa_acima_do_teto_ou_exige_credencial_superior() {
 }
 
 #[test]
+fn gerente_logado_aplica_desconto_acima_do_teto_sem_nova_senha() {
+    let (tmp, mut db) = TempDb::novo();
+    let mut s = Sessao::abrir(tmp.path(), true).unwrap();
+    s.entrar("gerente", "9999");
+    let config = ConfigGeral {
+        teto_desconto: Percentual::try_from(1_000).unwrap(),
+        acima_do_teto: AcimaDoTeto::PedirGerente,
+        ..ConfigGeral::default()
+    };
+    salvar(
+        &mut db,
+        &ctx(1, 2, Perfil::Gerente),
+        AlteracaoConfig::Gerais(config),
+    )
+    .unwrap();
+    entrar_no_vender(&mut s, 1, "0");
+    let pdv = s.pdv().unwrap();
+    pdv.adicionar_item("7894900011517", "1").unwrap();
+    let id = pdv.snapshot().itens[0].item_id.clone();
+    pdv.desconto_item(&id, "20%").unwrap();
+    assert!(!pdv.snapshot().exige_autorizacao);
+    assert_eq!(pdv.snapshot().total_txt, "R$ 7,19");
+    for evento in ["autorizacao.negada", "autorizacao.concedida"] {
+        let linhas: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM audit_log WHERE evento = ?",
+                [evento],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(linhas, 0, "nao era para haver {evento} no audit_log");
+    }
+}
+
+#[test]
 fn cupom_58_e_80_com_empresa_taxa_e_impressao_configuradas() {
     let (tmp, db) = TempDb::novo();
     let mut s = Sessao::abrir(tmp.path(), true).unwrap();

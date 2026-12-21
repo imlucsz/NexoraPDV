@@ -333,27 +333,29 @@ where
                     teto: config.teto_desconto.texto(),
                 });
             }
-            let acao = Acao::AutorizarDescontoAcimaDoTeto;
-            let auth = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
-            self.repo.registrar(EventoAuditoria {
-                estacao_id: ctx.estacao_id,
-                usuario_id: auth.map_or(ctx.usuario_id, |a| a.autorizante_id),
-                evento: if auth.is_some() {
-                    "autorizacao.concedida"
-                } else {
-                    "autorizacao.negada"
-                },
-                entidade: Some("venda"),
-                entidade_id: Some(venda_id.to_string()),
-                payload: serde_json::json!({
-                    "acao": format!("{acao:?}"),
-                    "operador_id": ctx.usuario_id,
-                    "autorizante_id": auth.map(|a| a.autorizante_id),
-                    "item_id": item_id,
-                }),
-            })?;
-            if auth.is_none() {
-                return Err(ErroServicoVenda::NaoAutorizado { acao });
+            if !crate::domain::permissoes::pode(ctx.perfil, Acao::AutorizarDescontoAcimaDoTeto) {
+                let acao = Acao::AutorizarDescontoAcimaDoTeto;
+                let auth = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
+                self.repo.registrar(EventoAuditoria {
+                    estacao_id: ctx.estacao_id,
+                    usuario_id: auth.map_or(ctx.usuario_id, |a| a.autorizante_id),
+                    evento: if auth.is_some() {
+                        "autorizacao.concedida"
+                    } else {
+                        "autorizacao.negada"
+                    },
+                    entidade: Some("venda"),
+                    entidade_id: Some(venda_id.to_string()),
+                    payload: serde_json::json!({
+                        "acao": format!("{acao:?}"),
+                        "operador_id": ctx.usuario_id,
+                        "autorizante_id": auth.map(|a| a.autorizante_id),
+                        "item_id": item_id,
+                    }),
+                })?;
+                if auth.is_none() {
+                    return Err(ErroServicoVenda::NaoAutorizado { acao });
+                }
             }
         }
         venda.itens[pos] = item;

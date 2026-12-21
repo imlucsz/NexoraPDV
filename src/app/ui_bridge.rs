@@ -1302,8 +1302,12 @@ impl PdvBridge {
                                         .map_err(|e| e.to_string())
                                         .and_then(|job| match job.map(|j| j.status) {
                                             Some(StatusImpressao::Impresso) => Ok(()),
-                                            Some(_) => Err("destino de impressão falhou".to_string()),
-                                            None => Err("job de impressão não encontrado".to_string()),
+                                            Some(_) => {
+                                                Err("destino de impressão falhou".to_string())
+                                            }
+                                            None => {
+                                                Err("job de impressão não encontrado".to_string())
+                                            }
                                         })
                                 })
                             }
