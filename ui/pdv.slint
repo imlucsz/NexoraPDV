@@ -730,6 +730,8 @@ export component PdvScreen inherits Rectangle {
     in property <string> numero_venda;
     in property <string> usuario_txt;       // login do usuário logado (cabeçalho)
     in property <string> operador_txt;      // vendedor da entrada (cabeçalho)
+    in property <string> empresa_nome;
+    in property <string> empresa_identificacao;
     in property <string> turno_txt;         // "TURNO n" ou "" (cabeçalho)
     in property <string> status_txt;        // "RASCUNHO"|"FINALIZADA"|"CANCELADA"
     in property <string> erro_txt;          // mensagem apresentável do serviço
@@ -1367,7 +1369,26 @@ export component PdvScreen inherits Rectangle {
                         }
                     }
                     Rectangle { width: 16px; }
-                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.empresa_nome;
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Nx.fg;
+                            overflow: elide;
+                        }
+                        if root.empresa_identificacao != "" : Text {
+                            text: root.empresa_identificacao;
+                            font-family: Nx.f-body;
+                            font-size: 11px;
+                            color: Nx.fg-muted;
+                            overflow: elide;
+                        }
+                    }
+                    Rectangle { width: 16px; }
                     // "processando…" ocupa espaço fixo para não deslocar o
                     // número da venda nem o estado
                     HorizontalLayout {

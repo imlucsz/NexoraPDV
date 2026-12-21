@@ -9,6 +9,8 @@ import { LoginScreen } from "login.slint";
 import { InicioScreen, ModuloInicio, MenuFolha, MenuItem, MenuRaiz } from "inicio.slint";
 import { CaixaScreen, CaixaForma, CaixaMovimento, CaixaTurnoLinha } from "caixa.slint";
 import { Fx } from "theme.slint";
+import { EmpresaForm, GeraisForm } from "config.slint";
+export { EmpresaForm, GeraisForm }
 
 // Re-exporta os tipos da borda para o Rust (slint::include_modules!).
 export { PdvItemLinha, PdvCanceladoLinha, PdvProdutoHit, PdvPagamento, DicaRodape }
@@ -194,6 +196,12 @@ export component AppWindow inherits Window {
     in property <[MenuRaiz]> menus;
     in property <string> sessao_dialogo;   // "" | "sobre" | "alterar-senha"
     in property <string> dialogo_erro;
+    in property <string> empresa_nome;
+    in property <string> empresa_identificacao;
+    in property <EmpresaForm> empresa_form;
+    in property <GeraisForm> gerais_form;
+    callback salvar_empresa(EmpresaForm);
+    callback salvar_gerais(GeraisForm);
     in property <string> sobre_versao;
     in property <string> sobre_operador;
     in property <string> sobre_banco;
@@ -212,6 +220,8 @@ export component AppWindow inherits Window {
     // à tela inicial/login (a troca de operador em si fecha a bridge no
     // Rust; isto aqui é só sobre não perder a árvore de elementos).
     pdv := PdvScreen {
+        empresa_nome: root.empresa_nome;
+        empresa_identificacao: root.empresa_identificacao;
         width: 100%;
         height: 100%;
         visible: sessao_tela == "pdv";
@@ -258,6 +268,12 @@ export component AppWindow inherits Window {
     // Tela inicial de módulos: recriada a cada volta (o `if` destrói e
     // recria — seleção e avisos nascem limpos).
     if sessao_tela == "inicio" : InicioScreen {
+        empresa_nome: root.empresa_nome;
+        empresa_identificacao: root.empresa_identificacao;
+        empresa_form: root.empresa_form;
+        gerais_form: root.gerais_form;
+        salvar_empresa(form) => { root.salvar_empresa(form); }
+        salvar_gerais(form) => { root.salvar_gerais(form); }
         width: 100%;
         height: 100%;
         modulos: root.modulos;
