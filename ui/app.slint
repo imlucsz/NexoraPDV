@@ -9,6 +9,7 @@ import { LoginScreen } from "login.slint";
 import { InicioScreen, ModuloInicio, MenuFolha, MenuItem, MenuRaiz } from "inicio.slint";
 import { CaixaScreen, CaixaForma, CaixaMovimento, CaixaTurnoLinha } from "caixa.slint";
 import { ClientesScreen, ClienteLinha, ClienteCampos } from "clientes.slint";
+import { ProdutosScreen, ProdutosUi, ProdutoCampoUi, ProdutoLinhaUi, ProdutoPrecoUi, ProdutoAtalhoUi } from "produtos.slint";
 import { Fx } from "theme.slint";
 import { EmpresaForm, GeraisForm } from "config.slint";
 export { EmpresaForm, GeraisForm }
@@ -28,6 +29,7 @@ export { MenuFolha, MenuItem, MenuRaiz }
 export { CaixaForma, CaixaMovimento, CaixaTurnoLinha }
 // Slice 10 — structs da tela de Clientes (nascem em clientes.slint)
 export { ClienteLinha, ClienteCampos }
+export { ProdutosUi, ProdutoCampoUi, ProdutoLinhaUi, ProdutoPrecoUi, ProdutoAtalhoUi }
 // Nível visual — o Rust resolve no boot e liga/desliga os efeitos.
 export { Fx }
 
@@ -201,6 +203,12 @@ export component AppWindow inherits Window {
     callback clientes_salvar();
     callback clientes_autorizar(string, string);
 
+    in property <ProdutosUi> produtos;
+    in property <[ProdutoCampoUi]> produtos_campos;
+    callback produtos_buscar(string);
+    callback produtos_campo(int, string, int);
+    callback produtos_autorizar(string, string);
+
     // ---- sessão (slice 03): tela raiz + erro de login ----
     // "primeiro-acesso" | "login" | "inicio" | "pdv" — o Rust espelha
     // `Sessao::tela`.
@@ -327,6 +335,18 @@ export component AppWindow inherits Window {
         campo_editado(campo, texto) => { root.clientes_campo(campo, texto); }
         salvar => { root.clientes_salvar(); }
         autorizar(login, senha) => { root.clientes_autorizar(login, senha); }
+    }
+
+    if sessao_tela == "produtos" : ProdutosScreen {
+        width: 100%;
+        height: 100%;
+        dados: root.produtos;
+        campos: root.produtos_campos;
+        operador: root.usuario_txt + " · CAIXA 01";
+        tecla(t) => { root.tecla(t); }
+        buscar(t) => { root.produtos_buscar(t); }
+        campo-editado(i, t, n) => { root.produtos_campo(i, t, n); }
+        autorizar(login, senha) => { root.produtos_autorizar(login, senha); }
     }
 
     // Tela inicial de módulos: recriada a cada volta (o `if` destrói e

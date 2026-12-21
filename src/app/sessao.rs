@@ -43,8 +43,10 @@ use super::usuarios::ServicoUsuarios;
 use super::venda_service::OpContexto;
 
 mod clientes_tela;
+mod produtos_tela;
 
 pub use clientes_tela::ClientesTela;
+pub use produtos_tela::{CampoProdutoTela, ProdutosTela};
 
 /// Função aberta por cima da venda (CTRL+F, slice 06) — camada da
 /// SESSÃO, porque entrada/retirada passam pelo ServicoCaixa.
@@ -85,6 +87,7 @@ pub enum TelaSessao {
     Pdv,
     Caixa,
     Clientes,
+    Produtos,
 }
 
 /// Lista visível no painel direito da tela Caixa (slice 05) — definida
@@ -220,6 +223,8 @@ pub struct Sessao {
     /// Geração do formulário de cliente — a UI recarrega os campos
     /// quando muda (abertura de novo/alteração/consulta).
     clientes_form_rev: u64,
+    produtos: produtos_tela::ProdutosState,
+    produtos_db: Db,
     /// Lista do painel direito da tela Caixa — menu e teclas F5/F6.
     lista_caixa: ListaCaixa,
     /// Erro apresentável dos diálogos de caixa — vira `caixa_erro` na UI.
@@ -302,6 +307,8 @@ impl Sessao {
             clientes: clientes_tela::ClientesState::default(),
             clientes_db: db_clientes,
             clientes_form_rev: 0,
+            produtos: produtos_tela::ProdutosState::default(),
+            produtos_db: db_boot,
             lista_caixa: ListaCaixa::Movimentos,
             caixa_erro: String::new(),
             caixa_rev: 0,
@@ -325,7 +332,6 @@ impl Sessao {
             caixa_dialogo_inicial_rev: 0,
             sem_usuarios: true,
         };
-        drop(db_boot);
         sessao.sem_usuarios = !sessao.usuarios.ha_usuarios()?;
         Ok(sessao)
     }
@@ -338,6 +344,8 @@ impl Sessao {
                 TelaSessao::Caixa
             } else if self.em_clientes {
                 TelaSessao::Clientes
+            } else if self.produtos.aberta {
+                TelaSessao::Produtos
             } else if self.em_inicio {
                 TelaSessao::Inicio
             } else {
@@ -430,10 +438,12 @@ impl Sessao {
         if self.tela() == TelaSessao::Pdv
             || self.tela() == TelaSessao::Caixa
             || self.tela() == TelaSessao::Clientes
+            || self.tela() == TelaSessao::Produtos
         {
             self.em_inicio = true;
             self.em_caixa = false;
             self.em_clientes = false;
+            self.produtos = produtos_tela::ProdutosState::default();
         }
         self.aviso.clear();
         self.fechar_dialogo();
@@ -555,6 +565,7 @@ impl Sessao {
             }
             TelaSessao::Inicio => self.tecla_inicio(tecla),
             TelaSessao::Clientes => self.tecla_clientes(tecla),
+            TelaSessao::Produtos => self.tecla_produtos(tecla),
             // Caixa tem as próprias teclas (slice 05); login/primeiro
             // acesso são formulários puros
             _ => {}
@@ -672,6 +683,16 @@ impl Sessao {
             "usuarios.trocar" => self.trocar_operador(),
             "cadastros.empresa" => self.abrir_config(DialogoSessao::Empresa),
             "cadastros.clientes" => self.abrir_clientes(),
+            "cadastros.produtos" => self.abrir_produtos(None),
+            "cadastros.setores" => {
+                self.abrir_produtos(Some(crate::domain::produto::ItemListaAuxiliar::Setor))
+            }
+            "cadastros.localizacoes" => {
+                self.abrir_produtos(Some(crate::domain::produto::ItemListaAuxiliar::Localizacao))
+            }
+            "cadastros.fabricantes" => {
+                self.abrir_produtos(Some(crate::domain::produto::ItemListaAuxiliar::Fabricante))
+            }
             "config.gerais" | "config.pdv" | "financeiro.taxas-cartoes" => {
                 self.abrir_config(DialogoSessao::Configuracoes);
             }

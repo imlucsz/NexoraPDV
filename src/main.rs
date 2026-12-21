@@ -26,6 +26,8 @@ use nexora_app::app::visual::{resolver, NivelVisual};
 use nexora_app::domain::config::{AcimaDoTeto, ConfigGeral, Empresa, LarguraCupom};
 use slint::{ModelRc, VecModel};
 
+mod produtos_ui;
+
 slint::include_modules!();
 
 /// Copia o snapshot da bridge para as props da `AppWindow` — a formatação
@@ -380,6 +382,7 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
             TelaSessao::Pdv => "pdv",
             TelaSessao::Caixa => "caixa",
             TelaSessao::Clientes => "clientes",
+            TelaSessao::Produtos => "produtos",
         };
         let dialogo = match s.dialogo() {
             DialogoSessao::Nenhum => "",
@@ -536,6 +539,10 @@ fn sincronizar_sessao(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
         let snap = { sessao.borrow().clientes() };
         aplicar_clientes(app, &snap);
     }
+    if tela == "produtos" {
+        let snap = { sessao.borrow().produtos() };
+        produtos_ui::aplicar(app, snap);
+    }
     // props do diálogo "Entrada no caixa" (slice 06) — montadas sempre:
     // por cima da venda, baratas (consultas pequenas por callback)
     {
@@ -668,6 +675,7 @@ fn main() -> Result<(), slint::PlatformError> {
         .set_aprimorado(nivel == NivelVisual::Aprimorado);
     // catÃ¡logo fixo de menus: aplicado UMA vez no boot (ver modelo_menus)
     app.set_menus(modelo_menus());
+    produtos_ui::conectar(&app, &sessao);
 
     // Cada callback: borrow_mut curto -> mÃ©todo da sessao/bridge ->
     // drop do borrow -> setters Slint (nada de borrow vivo entre
