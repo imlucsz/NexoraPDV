@@ -459,14 +459,15 @@ where
         self.exigir_caixa_aberto(ctx)?;
         let (venda, pags) = self
             .rascunhos
-            .get_mut(&venda_id)
+            .get(&venda_id)
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
+        let mut venda = venda.clone();
         // data alterada pelas funções do PDV: carimbada na venda
         // imediatamente antes da finalização (None = o dia corrente)
         venda.data_venda = self.data_venda;
         // Domínio valida: status, itens, crediário->cliente, cobertura, troco.
         let troco = venda.finalizar(pags.clone(), ctx.usuario_id)?;
-        let resultado = self.repo.finalizar(venda, ctx.op_uuid, troco)?;
+        let resultado = self.repo.finalizar(&venda, ctx.op_uuid, troco)?;
         let numero_exibido = match resultado {
             FinalizarResultado::Gravada { numero_exibido, .. }
             | FinalizarResultado::Duplicada { numero_exibido, .. } => numero_exibido,
@@ -534,6 +535,8 @@ mod tests {
         produtos: Vec<Produto>,
         rascunhos: HashMap<Uuid, Venda>,
         audit: Vec<&'static str>,
+        falhar_proxima_finalizacao: bool,
+        finalizadas: Vec<Venda>,
         finalizar_calls: u32,
         ultimo_op_uuid: Option<Uuid>,
     }
@@ -599,11 +602,15 @@ mod tests {
         }
         fn finalizar(
             &mut self,
-            _venda: &Venda,
+            venda: &Venda,
             op_uuid: Uuid,
             _troco: Money,
         ) -> Result<FinalizarResultado, ErroRepositorio> {
             self.finalizar_calls += 1;
+            if std::mem::take(&mut self.falhar_proxima_finalizacao) {
+                return Err(ErroRepositorio::Infra("falha de gravação".into()));
+            }
+            self.finalizadas.push(venda.clone());
             self.ultimo_op_uuid = Some(op_uuid);
             Ok(FinalizarResultado::Gravada {
                 seq_local: 1,
@@ -742,6 +749,47 @@ mod tests {
         assert_eq!(r1, r2); // recibo idêntico
         assert_eq!(s.repo.finalizar_calls, 1); // store chamado 1x
         assert_eq!(s.repo.ultimo_op_uuid, Some(c.op_uuid));
+    }
+
+    #[test]
+    fn confirmar_novamente_apos_falha_ao_gravar() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = venda_com_coca(&mut s, &c);
+        let pago = Money::reais(10, 0);
+        s.adicionar_pagamento(&c, vid, FormaPagamento::Dinheiro, pago)
+            .unwrap();
+        s.definir_data_venda(NaiveDate::from_ymd_opt(2026, 12, 20));
+        let (venda, _) = &s.rascunhos[&vid];
+        let eventos = venda.eventos.clone();
+        let data_original = venda.data_venda;
+        s.repo.falhar_proxima_finalizacao = true;
+
+        assert!(matches!(
+            s.confirmar_finalizacao(&c, vid),
+            Err(ErroServicoVenda::Repositorio(ErroRepositorio::Infra(_)))
+        ));
+        let (venda, _) = &s.rascunhos[&vid];
+        assert_eq!(venda.status, StatusVenda::Rascunho);
+        assert_eq!(venda.eventos, eventos);
+        assert_eq!(venda.data_venda, data_original);
+        assert!(s.recibos.is_empty());
+        assert!(s.repo.finalizadas.is_empty());
+
+        let recibo = s.confirmar_finalizacao(&c, vid).unwrap();
+        assert_eq!(recibo.venda_id, vid);
+        assert_eq!(recibo.pago, pago);
+        assert_eq!(s.confirmar_finalizacao(&c, vid).unwrap(), recibo);
+        assert!(!s.rascunhos.contains_key(&vid));
+        assert_eq!(s.recibos.len(), 1);
+        assert_eq!(s.repo.finalizar_calls, 2);
+        let [venda] = &s.repo.finalizadas[..] else {
+            panic!("esperava uma única venda gravada");
+        };
+        assert_eq!(venda.id, vid);
+        assert_eq!(venda.status, StatusVenda::Finalizada);
+        assert_eq!(venda.eventos.len(), eventos.len() + 1);
+        assert_eq!(venda.data_venda, s.data_venda);
     }
 
     #[test]
