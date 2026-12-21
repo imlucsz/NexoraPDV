@@ -50,6 +50,75 @@ fn primeira_entrada_exige_valor_de_inicio() {
     assert!(!sessao.caixa().aberto, "nada abriu");
 }
 
+#[test]
+fn snapshots_distinguem_falha_de_leitura_de_caixa_fechado_e_lista_vazia() {
+    let (tmp, mut sessao) = sessao_maria();
+    let db = tmp.conexao();
+    let fechado = sessao.caixa();
+    assert!(!fechado.aberto);
+    assert!(!fechado.indisponivel);
+
+    db.conn()
+        .execute_batch("UPDATE usuarios SET ativo = 0")
+        .unwrap();
+    sessao.abrir_modulo("vender");
+    sessao.entrada_escolher_turno(1);
+    let vazia = sessao.entrada();
+    assert!(vazia.vendedores.is_empty());
+    assert_eq!(vazia.situacao, "novo");
+    assert!(vazia.erro.is_empty());
+    assert!(!vazia.pode_prosseguir);
+    sessao.entrada_cancelar();
+
+    db.conn()
+        .execute_batch("ALTER TABLE usuarios RENAME TO usuarios_indisponiveis")
+        .unwrap();
+    sessao.abrir_modulo("vender");
+    sessao.entrada_escolher_turno(1);
+    let entrada = sessao.entrada();
+    assert!(entrada.vendedores.is_empty());
+    assert_eq!(entrada.situacao, "indisponivel");
+    assert_eq!(entrada.erro, "Não foi possível consultar os vendedores.");
+    assert!(!entrada.pode_prosseguir);
+    sessao.entrada_prosseguir("100");
+    assert!(sessao.entrada().visivel);
+    assert_eq!(sessao.entrada().erro, entrada.erro);
+    sessao.entrada_cancelar();
+
+    db.conn()
+        .execute_batch(
+            "ALTER TABLE usuarios_indisponiveis RENAME TO usuarios;
+             UPDATE usuarios SET ativo = 1",
+        )
+        .unwrap();
+    sessao.abrir_modulo("vender");
+    sessao.entrada_escolher_turno(1);
+    assert!(sessao.entrada().pode_prosseguir);
+
+    db.conn()
+        .execute_batch("ALTER TABLE caixa_turnos RENAME TO turnos_indisponiveis")
+        .unwrap();
+    let caixa = sessao.caixa();
+    assert!(!caixa.aberto);
+    assert!(caixa.indisponivel);
+    let entrada = sessao.entrada();
+    assert!(entrada.vendedor_sel >= 0);
+    assert_eq!(entrada.situacao, "indisponivel");
+    assert_eq!(entrada.erro, "Não foi possível consultar o turno do caixa.");
+    assert!(!entrada.valor_habilitado);
+    assert!(!entrada.pode_prosseguir);
+    sessao.entrada_prosseguir("100");
+    assert!(sessao.entrada().visivel);
+    assert_eq!(conta_evento(&db, "caixa.aberto"), 0);
+
+    sessao.entrada_cancelar();
+    sessao.abrir_modulo("vender");
+    let entrada = sessao.entrada();
+    assert_eq!(entrada.turno_sel, 0);
+    assert_eq!(entrada.situacao, "indisponivel");
+    assert!(!entrada.pode_prosseguir);
+}
+
 // b. Segunda entrada no mesmo turno: valor gravado, desabilitado, e o
 //    prosseguir não altera o saldo nem cria segundo evento de abertura.
 #[test]

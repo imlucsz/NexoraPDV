@@ -121,6 +121,7 @@ type LinhaMovimento = (String, String, String, String, String);
 /// "confere" | "sobra" | "falta".
 pub struct CaixaTela {
     pub aberto: bool,
+    pub indisponivel: bool,
     pub turno_txt: String,
     pub aberto_em_txt: String,
     pub operador_txt: String,
@@ -173,7 +174,7 @@ pub struct EntradaTela {
     pub vendedores: Vec<String>, // nomes, na ordem da lista
     pub vendedor_sel: i32,       // índice; -1 = nenhum
     pub turno_sel: i32,          // 0 = nenhum; 1..=10
-    pub situacao: &'static str,  // "" | "novo" | "aberto" | "fechado" | "outro"
+    pub situacao: &'static str,  // "" | "novo" | "aberto" | "fechado" | "outro" | "indisponivel"
     pub valor_txt: String,       // valor gravado em aberto/fechado; "" nos demais
     pub valor_habilitado: bool,  // só em "novo"
     pub aviso: String,           // texto de fechado/outro
@@ -187,8 +188,10 @@ pub struct EntradaTela {
 /// são recalculadas no snapshot e não vivem aqui.
 struct EntradaState {
     vendedores: Vec<Vendedor>,
+    erro_vendedores: &'static str,
     vendedor_sel: i32,
     turno_sel: i32,
+    falha_turno_inicial: bool,
     erro: String,
     exige_autorizacao: bool,
     autorizacao_motivo: String,
@@ -831,21 +834,27 @@ impl Sessao {
         self.em_inicio = false;
         self.em_caixa = false;
         self.aviso.clear();
-        let vendedores = self.consultas.vendedores_ativos().unwrap_or_default();
+        let (vendedores, erro_vendedores) = match self.consultas.vendedores_ativos() {
+            Ok(vendedores) => (vendedores, ""),
+            Err(_) => (Vec::new(), "Não foi possível consultar os vendedores."),
+        };
         let logado_id = self.pdv.as_ref().map_or(-1, |p| p.operador().id);
         let vendedor_sel = vendedores
             .iter()
             .position(|v| v.id == logado_id)
             .map_or(-1, |i| i as i32);
         let hoje = Local::now().date_naive();
-        let turno_sel = match self.caixa_svc.turno_atual(ESTACAO_ID) {
-            Ok(Some(t)) if t.data == hoje => t.turno,
-            _ => 0,
+        let (turno_sel, falha_turno_inicial) = match self.caixa_svc.turno_atual(ESTACAO_ID) {
+            Ok(Some(t)) if t.data == hoje => (t.turno, false),
+            Ok(_) => (0, false),
+            Err(_) => (0, true),
         };
         self.entrada = Some(EntradaState {
             vendedores,
+            erro_vendedores,
             vendedor_sel,
             turno_sel,
+            falha_turno_inicial,
             erro: String::new(),
             exige_autorizacao: false,
             autorizacao_motivo: String::new(),
@@ -853,34 +862,32 @@ impl Sessao {
     }
 
     /// Situação do turno escolhido, calculada no serviço — a interface
-    /// nunca decide isso. Sem turno escolhido devolve ""; falha da
-    /// consulta volta no quarto campo (o operador vê o erro, não o
-    /// silêncio).
-    fn situacao_entrada(&self) -> (NaiveDate, &'static str, Option<SituacaoTurno>, String) {
-        let hoje = Local::now().date_naive();
+    /// nunca decide isso. Sem seleção devolve None; falhas de leitura
+    /// impedem a entrada.
+    fn situacao_entrada(&self, hoje: NaiveDate) -> Result<Option<SituacaoTurno>, &'static str> {
+        const ERRO_TURNO: &str = "Não foi possível consultar o turno do caixa.";
         let Some(st) = self.entrada.as_ref() else {
-            return (hoje, "", None, String::new());
+            return Ok(None);
         };
+        if !st.erro_vendedores.is_empty() {
+            return Err(st.erro_vendedores);
+        }
         if !(1..=10).contains(&st.turno_sel) {
-            return (hoje, "", None, String::new());
+            return if st.falha_turno_inicial {
+                Err(ERRO_TURNO)
+            } else {
+                Ok(None)
+            };
         }
-        match self.caixa_svc.situacao(ESTACAO_ID, hoje, st.turno_sel) {
-            Ok(sit) => {
-                let nome = match sit {
-                    SituacaoTurno::Novo => "novo",
-                    SituacaoTurno::Aberto { .. } => "aberto",
-                    SituacaoTurno::Fechado { .. } => "fechado",
-                    SituacaoTurno::OutroAberto { .. } => "outro",
-                };
-                (hoje, nome, Some(sit), String::new())
-            }
-            Err(e) => (hoje, "", None, e.to_string()),
-        }
+        self.caixa_svc
+            .situacao(ESTACAO_ID, hoje, st.turno_sel)
+            .map(Some)
+            .map_err(|_| ERRO_TURNO)
     }
 
     /// Snapshot do diálogo de entrada — tudo derivado na hora.
     pub fn entrada(&self) -> EntradaTela {
-        let (hoje, nome_situacao, situacao, _) = self.situacao_entrada();
+        let hoje = Local::now().date_naive();
         let data_txt = hoje.format("%d/%m/%Y").to_string();
         let Some(st) = self.entrada.as_ref() else {
             return EntradaTela {
@@ -899,16 +906,20 @@ impl Sessao {
                 autorizacao_motivo: String::new(),
             };
         };
-        let (valor_txt, aviso) = match situacao.as_ref() {
-            Some(SituacaoTurno::Aberto { valor_inicial }) => {
-                (fmt_money_sem_simbolo(*valor_inicial), String::new())
-            }
-            Some(SituacaoTurno::Fechado {
+        let situacao = self.situacao_entrada(hoje);
+        let (nome_situacao, valor_txt, aviso) = match &situacao {
+            Ok(Some(SituacaoTurno::Aberto { valor_inicial })) => (
+                "aberto",
+                fmt_money_sem_simbolo(*valor_inicial),
+                String::new(),
+            ),
+            Ok(Some(SituacaoTurno::Fechado {
                 valor_inicial,
                 fechado_em,
-            }) => {
+            })) => {
                 let hora = fechado_em.with_timezone(&Local).format("%H:%M");
                 (
+                    "fechado",
                     fmt_money_sem_simbolo(*valor_inicial),
                     format!(
                         "Este turno foi fechado às {}. Reabrir exige autorização do gerente.",
@@ -918,7 +929,8 @@ impl Sessao {
             }
             // uma fonte só para o texto: o erro do serviço — nada de
             // cópia à mão que possa divergir
-            Some(SituacaoTurno::OutroAberto { numero, data }) => (
+            Ok(Some(SituacaoTurno::OutroAberto { numero, data })) => (
+                "outro",
                 String::new(),
                 ErroCaixa::OutroTurnoAberto {
                     numero: *numero,
@@ -926,7 +938,9 @@ impl Sessao {
                 }
                 .to_string(),
             ),
-            _ => (String::new(), String::new()),
+            Ok(Some(SituacaoTurno::Novo)) => ("novo", String::new(), String::new()),
+            Ok(None) => ("", String::new(), String::new()),
+            Err(_) => ("indisponivel", String::new(), String::new()),
         };
         EntradaTela {
             visivel: true,
@@ -939,10 +953,11 @@ impl Sessao {
             valor_habilitado: nome_situacao == "novo",
             aviso,
             pode_prosseguir: st.vendedor_sel >= 0
-                && (1..=10).contains(&st.turno_sel)
-                && nome_situacao != "outro"
-                && !nome_situacao.is_empty(),
-            erro: st.erro.clone(),
+                && matches!(situacao, Ok(Some(_)))
+                && nome_situacao != "outro",
+            erro: situacao
+                .err()
+                .map_or_else(|| st.erro.clone(), str::to_owned),
             exige_autorizacao: st.exige_autorizacao,
             autorizacao_motivo: st.autorizacao_motivo.clone(),
         }
@@ -978,28 +993,31 @@ impl Sessao {
             return;
         };
         let hoje = Local::now().date_naive();
-        let (turno_sel, situacao, erro_consulta) = {
+        let situacao = {
             let Some(st) = self.entrada.as_ref() else {
                 return;
             };
             if st.exige_autorizacao {
                 return; // ENTER pertence ao modal de autorização
             }
-            let (_, _, situacao, erro_consulta) = self.situacao_entrada();
-            (st.turno_sel, situacao, erro_consulta)
+            self.situacao_entrada(hoje)
         };
-        {
+        let (turno_sel, situacao) = {
             let Some(st) = self.entrada.as_mut() else {
                 return;
             };
             st.erro.clear();
-            if st.vendedor_sel < 0 || !(1..=10).contains(&turno_sel) {
-                st.erro = "escolha o vendedor e o turno".to_string();
-                return;
+            match situacao {
+                Ok(Some(situacao)) if st.vendedor_sel >= 0 => (st.turno_sel, situacao),
+                Err(_) => return,
+                Ok(_) => {
+                    st.erro = "escolha o vendedor e o turno".to_string();
+                    return;
+                }
             }
-        }
+        };
         match situacao {
-            Some(SituacaoTurno::Novo) => {
+            SituacaoTurno::Novo => {
                 if valor_txt.trim().is_empty() {
                     if let Some(st) = self.entrada.as_mut() {
                         st.erro = "informe o valor de início do turno".to_string();
@@ -1024,8 +1042,8 @@ impl Sessao {
                     }
                 }
             }
-            Some(SituacaoTurno::Aberto { .. }) => self.concluir_entrada(),
-            Some(SituacaoTurno::Fechado { fechado_em, .. }) => {
+            SituacaoTurno::Aberto { .. } => self.concluir_entrada(),
+            SituacaoTurno::Fechado { fechado_em, .. } => {
                 let hora = fechado_em.with_timezone(&Local).format("%H:%M");
                 if let Some(st) = self.entrada.as_mut() {
                     st.exige_autorizacao = true;
@@ -1037,24 +1055,13 @@ impl Sessao {
                     );
                 }
             }
-            // nada silencioso: o bloqueio por outro turno aberto e a
-            // falha da consulta aparecem na linha de erro do diálogo
-            Some(SituacaoTurno::OutroAberto { numero, data }) => {
+            SituacaoTurno::OutroAberto { numero, data } => {
                 if let Some(st) = self.entrada.as_mut() {
                     st.erro = ErroCaixa::OutroTurnoAberto {
                         numero,
                         data: data.format("%d/%m/%Y").to_string(),
                     }
                     .to_string();
-                }
-            }
-            None => {
-                if let Some(st) = self.entrada.as_mut() {
-                    st.erro = if erro_consulta.is_empty() {
-                        "escolha o vendedor e o turno".to_string()
-                    } else {
-                        erro_consulta
-                    };
                 }
             }
         }
@@ -1179,9 +1186,13 @@ impl Sessao {
 
     /// Snapshot formatado da tela Caixa — todos os textos prontos.
     pub fn caixa(&self) -> CaixaTela {
-        let turno = self.caixa_svc.turno_atual(ESTACAO_ID).ok().flatten();
+        let (turno, indisponivel) = match self.caixa_svc.turno_atual(ESTACAO_ID) {
+            Ok(turno) => (turno, false),
+            Err(_) => (None, true),
+        };
         let mut tela = CaixaTela {
             aberto: turno.is_some(),
+            indisponivel,
             turno_txt: "—".into(),
             aberto_em_txt: "—".into(),
             operador_txt: "—".into(),
