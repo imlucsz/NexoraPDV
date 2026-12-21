@@ -11,7 +11,7 @@ use common::*;
 
 /// Versão de schema esperada nesta entrega — atualizar a cada migração
 /// nova commitada (o número é o ledger: 1 = slice 01, 3 = slice 02).
-const VERSAO_ESPERADA: u32 = 7;
+const VERSAO_ESPERADA: u32 = 8;
 
 /// Banco vazio em arquivo: `migrar()` aplica todas -> `user_version` atual;
 /// chamar de novo é no-op sem erro; as tabelas esperadas existem.
