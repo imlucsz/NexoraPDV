@@ -57,6 +57,7 @@ slice que entrega a função.
 | 2 | 04 | **Casca completa**: menu superior com os 105 itens, ícones dos módulos, alterar senha, sobre | feito |
 | 3 | 05 | **Caixa do dia**: turno, suprimento, sangria, fechamento com contagem, venda ligada ao turno; Pix no PDV | feito |
 | 3 | 06 | **Tela de venda completa**: entrada com vendedor e turno, teclas de função, finalização à vista e mista, menus, funções do caixa (Ctrl+F) | feito |
+| 3 | 07 | **Empresa e configurações gerais**: cabeçalhos, cupom de 58/80 mm, impressão automática, teto de desconto e taxas por pagamento | feito |
 
 ## Fases e slices
 
@@ -69,7 +70,7 @@ e as funções de tela que o slice liga.
 |---|---|---|---|
 | 05 | **Caixa do dia**: abrir turno com valor inicial e vendedor, suprimento, sangria (com autorização), fechamento com contagem física, grade de caixas fechados, inícios do caixa, fluxo do dia; venda passa a exigir turno aberto e a lançar no caixa | `financeiro.caixa-dia.*`, tecla Gerenciamento (parte caixa) | 04 |
 | 06 | **Tela de venda completa**: entrada em Vender (vendedor, turno 1 a 10, valor de início; turno fechado só reabre com gerente); teclas F1–F12, Ctrl+F e ESC, com as de módulos ausentes reservadas; finalização em camadas (tipo de venda, à vista, mista); comando `-`; menus que fecham ao clicar fora; **funções do PDV** (Ctrl+F): entrada e retirada, alterar data da venda, 2ª via por número, calculadora, instruções. O modo atacado passou para o slice 17 | `financeiro.caixa-dia.entradas`, `financeiro.caixa-dia.retiradas`, funções de tela do PDV | 05 |
-| 07 | **Empresa e configurações gerais**: dados da loja no cupom e no cabeçalho, impressão (58/80 mm, cupom automático), descontos e juros (teto, livre ou com senha), taxas de cartão | `cadastros.empresa`, `config.gerais`, `config.pdv`, `financeiro.taxas-cartoes` | 04 |
+| 07 | **Empresa e configurações gerais**: dados da loja no cupom e no cabeçalho, impressão (58/80 mm, cupom automático), teto de desconto por item (recusa ou senha de gerente) e taxas de débito, crédito e Pix gravadas junto do pagamento, sem lançamento da taxa no caixa | `cadastros.empresa`, `config.gerais`, `config.pdv`, `financeiro.taxas-cartoes` | 04 |
 
 ### Fase 4 — Cadastros
 
