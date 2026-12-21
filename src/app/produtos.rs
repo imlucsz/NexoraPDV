@@ -20,6 +20,7 @@ pub enum MudancaListaAuxiliar<'a> {
     Incluir(&'a str),
     Renomear(i64, &'a str),
     Inativar(i64),
+    Reativar(i64),
 }
 
 pub type AutorizarGravacao<'a> = dyn Fn(&mut dyn Auditoria) -> Result<(), ErroProduto> + 'a;
@@ -31,6 +32,7 @@ pub trait RepositorioCadastroProduto {
     ) -> Result<Vec<ProdutoCadastro>, ErroRepositorio>;
     fn cadastro_produto_por_id(&self, id: i64) -> Result<Option<ProdutoCadastro>, ErroRepositorio>;
     fn total_produtos(&self) -> Result<i64, ErroRepositorio>;
+    fn proximo_codigo_item(&self) -> Result<i64, ErroRepositorio>;
     fn historico_precos(&self, id: i64) -> Result<Vec<HistoricoPreco>, ErroRepositorio>;
     fn listar_auxiliares(
         &self,
@@ -107,6 +109,14 @@ pub fn consultar_por_id<R: RepositorioCadastroProduto + Auditoria>(
 ) -> Result<Option<ProdutoCadastro>, ErroProduto> {
     exigir_acao(ctx, Acao::ConsultarProdutos, None, "produto", repo)?;
     Ok(repo.cadastro_produto_por_id(id)?)
+}
+
+pub fn proximo_codigo_item<R: RepositorioCadastroProduto + Auditoria>(
+    repo: &mut R,
+    ctx: &OpContexto,
+) -> Result<String, ErroProduto> {
+    exigir_acao(ctx, Acao::ConsultarProdutos, None, "produto", repo)?;
+    Ok(format!("{:05}", repo.proximo_codigo_item()?))
 }
 
 pub fn historico<R: RepositorioCadastroProduto + Auditoria>(
@@ -189,6 +199,7 @@ pub fn salvar_lista(
             MudancaListaAuxiliar::Renomear(id, validar(nome)?)
         }
         MudancaListaAuxiliar::Inativar(id) => MudancaListaAuxiliar::Inativar(id),
+        MudancaListaAuxiliar::Reativar(id) => MudancaListaAuxiliar::Reativar(id),
     };
     repo.gravar_auxiliar(ctx, lista, mudanca, &|auditoria| {
         exigir_acao(ctx, Acao::CadastrarProduto, auth, "produto", auditoria)

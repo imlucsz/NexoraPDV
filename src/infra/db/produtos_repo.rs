@@ -397,6 +397,14 @@ impl RepositorioCadastroProduto for Db {
             .map_err(infra)
     }
 
+    fn proximo_codigo_item(&self) -> Result<i64, ErroRepositorio> {
+        self.conn()
+            .query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM produtos", [], |r| {
+                r.get(0)
+            })
+            .map_err(infra)
+    }
+
     fn historico_precos(&self, id: i64) -> Result<Vec<HistoricoPreco>, ErroRepositorio> {
         let mut stmt = self
             .conn()
@@ -506,6 +514,7 @@ impl RepositorioCadastroProduto for Db {
                 (Some(id), Some(nome), "produto_lista.renomeado")
             }
             MudancaListaAuxiliar::Inativar(id) => (Some(id), None, "produto_lista.inativado"),
+            MudancaListaAuxiliar::Reativar(id) => (Some(id), None, "produto_lista.reativado"),
         };
         let tx = self
             .conn_mut()
@@ -552,12 +561,16 @@ impl RepositorioCadastroProduto for Db {
                         .map_err(infra)?;
                         id
                     }
-                    MudancaListaAuxiliar::Inativar(id) => {
+                    MudancaListaAuxiliar::Inativar(id) | MudancaListaAuxiliar::Reativar(id) => {
                         tx.execute(
                             &format!(
-                                "UPDATE {tabela} SET ativo = 0, alterado_em = ?2 WHERE id = ?1"
+                                "UPDATE {tabela} SET ativo = ?2, alterado_em = ?3 WHERE id = ?1"
                             ),
-                            params![id, agora],
+                            params![
+                                id,
+                                matches!(mudanca, MudancaListaAuxiliar::Reativar(_)),
+                                agora
+                            ],
                         )
                         .map_err(infra)?;
                         id
