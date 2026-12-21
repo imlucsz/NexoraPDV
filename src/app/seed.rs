@@ -47,6 +47,18 @@ const USUARIOS_DEMO: &[(&str, &str, &str, &str)] = &[
     ("gerente", "Gerente", "9999", "GERENTE"),
 ];
 
+/// Clientes demo — (tipo, nome, apelido, documento, telefone, cidade/uf,
+/// limite_centavos). Documentos com dígitos verificadores VÁLIDOS (a tela
+/// de busca por documento depende disso) e dados evidentemente fictícios.
+const CLIENTES_DEMO: &[(&str, &str, &str, &str, &str, &str, &str, i64)] = &[
+    ("PF", "Ana Souza (demonstração)", "Ana", "52998224725", "(11) 0000-0001",
+     "São Paulo", "SP", 50_000),
+    ("PF", "Bruno Lima (demonstração)", "Bruno", "11144477735", "(11) 0000-0002",
+     "São Paulo", "SP", 0),
+    ("PJ", "Padaria Trigo Fictício Ltda (demonstração)", "Padaria Trigo",
+     "11222333000181", "(11) 0000-0003", "São Paulo", "SP", 200_000),
+];
+
 /// Semeia produtos + usuários demo. Retorna quantas linhas foram
 /// efetivamente inseridas NESTA execução (0 numa segunda chamada —
 /// idempotência verificável). `db` já deve estar migrado.
@@ -89,6 +101,31 @@ pub fn seed_demo(db: &mut Db) -> Result<usize, ErroSeed> {
         }
     }
 
+    let agora = chrono::Utc::now().timestamp();
+    for (tipo, nome, apelido, documento, telefone, cidade, uf, limite) in CLIENTES_DEMO {
+        inseridos += db
+            .conn()
+            .execute(
+                "INSERT OR IGNORE INTO clientes
+                 (uuid, tipo, nome, apelido, documento, telefone, cidade, uf,
+                  limite_credito, ativo, criado_em, alterado_em)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    tipo,
+                    nome,
+                    apelido,
+                    documento,
+                    telefone,
+                    cidade,
+                    uf,
+                    limite,
+                    agora
+                ],
+            )
+            .map_err(infra)?;
+    }
+
     Ok(inseridos)
 }
 
@@ -113,7 +150,7 @@ mod tests {
     fn seed_idempotente_segunda_execucao_nao_duplica() {
         let mut db = db_pronto();
         let n1 = seed_demo(&mut db).unwrap();
-        assert_eq!(n1, 5 + 2); // 5 produtos + 2 usuários
+        assert_eq!(n1, 5 + 2 + 3); // 5 produtos + 2 usuários + 3 clientes
         assert_eq!(conta(&db, "produtos"), 5);
         assert_eq!(conta(&db, "usuarios"), 2);
 
@@ -122,6 +159,7 @@ mod tests {
         assert_eq!(n2, 0);
         assert_eq!(conta(&db, "produtos"), 5);
         assert_eq!(conta(&db, "usuarios"), 2);
+        assert_eq!(conta(&db, "clientes"), 3);
     }
 
     #[test]
