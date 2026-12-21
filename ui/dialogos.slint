@@ -1,0 +1,432 @@
+// ============================================================================
+// NEXORA PDV — diálogos compartilhados (slice 05).
+// `DialogoAutorizacao` foi extraído do modal de autorização do PDV para
+// servir também à tela Caixa (sangria exige gerente no ato) — mesma
+// cara, mesmo comportamento: ESC cancela (= autorizar com login vazio),
+// ENTER avança/confirma, erro do serviço aparece dentro e NÃO fecha.
+// `DialogoEntrada` (slice 06) é a entrada em Vender: vendedor, turno e
+// valor de início do turno — a abertura/reabertura de caixa passa por ele.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, KeyCap, Rotulo, NxInput, NxSelect, AcaoTecla } from "components.slint";
+
+// ----------------------------------------------------------------------------
+// DialogoAutorizacao — autorização de gerente no ato. Cobre o pai por
+// inteiro (scrim + plinto centralizado de 420px). Props:
+//   motivo — ação pendente exibida ao gerente ("o que estou autorizando")
+//   erro   — falha da última tentativa; o diálogo NÃO fecha sozinho
+// Callback: autorizar(login, senha) — login "" = desistência (ESC).
+// ----------------------------------------------------------------------------
+export component DialogoAutorizacao inherits Rectangle {
+    in property <string> motivo;
+    in property <string> erro;
+    // false em instâncias sempre-vivas fora de cena (PDV as mantém sob
+    // opacity): o foco inicial só é tomado quando o diálogo está em
+    // cena — um input invisível com foco engole o teclado do app inteiro
+    in property <bool> ativo: true;
+    callback autorizar(string, string);
+    // refaz o foco no login a cada abertura — quem instancia o diálogo
+    // sempre vivo (padrão opacity do PDV) chama depois de um frame
+    public function focar() { login.focar(); }
+    // limpa os campos — quem mantém o diálogo sempre vivo (padrão
+    // opacity do PDV) chama ao fechar para a próxima abertura nascer vazia
+    public function limpar() {
+        login.texto = "";
+        pin.texto = "";
+    }
+
+    width: 100%;
+    height: 100%;
+    background: #000000a0;
+    TouchArea { } // engole cliques — modal
+
+    // foco inicial no login — um frame depois de aparecer (mesmo padrão
+    // dos diálogos da tela Inicio)
+    Timer {
+        interval: 60ms;
+        triggered => {
+            if root.ativo { login.focar(); }
+            self.running = false;
+        }
+    }
+
+    // TAB/SHIFT+TAB entre login e senha — capturado antes do TextInput,
+    // que consumiria a tecla (mesmo padrão dos demais diálogos); com
+    // dois campos, TAB e SHIFT+TAB alternam no mesmo ciclo
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        capture-key-pressed(event) => {
+            if event.text == Key.Tab {
+                if login.tem-foco { pin.focar(); } else { login.focar(); }
+                return accept;
+            }
+            reject
+        }
+
+    Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: col.preferred-height + 48px;
+
+        col := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 14px;
+            Text {
+                text: "AUTORIZAÇÃO DE GERENTE";
+                font-family: Nx.f-head;
+                font-size: 16px;
+                font-weight: 700;
+                color: Nx.lavanda;
+            }
+            // ação pendente que pediu a autorização — o gerente vê O QUE
+            // está autorizando
+            Rectangle {
+                height: 56px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Nx.violet.with-alpha(0.45);
+                background: Nx.violet.with-alpha(0.10);
+                VerticalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 3px;
+                    Text {
+                        text: "AÇÃO PENDENTE";
+                        font-family: Nx.f-body;
+                        font-size: 9px;
+                        font-weight: 700;
+                        letter-spacing: 1.5px;
+                        color: Nx.violet-hi;
+                    }
+                    Text {
+                        text: root.motivo;
+                        font-family: Nx.f-body;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Nx.fg;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            login := NxInput {
+                rotulo: "LOGIN DO GERENTE";
+                aceito => { pin.focar(); }
+            }
+            pin := NxInput {
+                rotulo: "SENHA DO GERENTE";
+                senha: true;
+                aceito => {
+                    root.autorizar(login.texto, pin.texto);
+                    pin.texto = "";
+                }
+            }
+            // erro do serviço aparece DENTRO do modal — ele não fecha,
+            // o gerente pode tentar de novo
+            Text {
+                height: 18px;
+                text: root.erro;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                font-weight: 600;
+                color: Nx.danger;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                AcaoTecla {
+                    tecla: "ESC";
+                    rotulo: "CANCELAR";
+                    height: 44px;
+                    horizontal-stretch: 1;
+                    clicou => { root.autorizar("", ""); }
+                }
+                AcaoTecla {
+                    tecla: "ENTER";
+                    rotulo: "AUTORIZAR";
+                    primario: true;
+                    height: 44px; // par com o botão secundário ao lado
+                    horizontal-stretch: 1;
+                    clicou => {
+                        root.autorizar(login.texto, pin.texto);
+                        pin.texto = "";
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// DialogoEntrada — entrada em Vender (slice 06). Cobre o
+// pai por inteiro, plinto de 520px: título "Entrada no caixa" com a data
+// da venda em mono à direita; linha de campos Vendedor (flexível), Turno
+// (88px) e Valor de início do turno (160px, mono, à direita); linha de
+// aviso/erro de 18px; ESC CANCELAR e ENTER PROSSEGUIR. A situação, o
+// aviso e o valor vêm prontos do Rust — aqui nada decide regra.
+// ----------------------------------------------------------------------------
+export component DialogoEntrada inherits Rectangle {
+    in property <string>  data_txt;
+    in property <[string]> vendedores;
+    in property <int>     vendedor_sel;
+    in property <int>     turno_sel;
+    in property <string>  situacao;         // "" | "novo" | "aberto" | "fechado" | "outro"
+    in property <string>  valor_txt;        // gravado em aberto/fechado; "" nos demais
+    in property <bool>    valor_habilitado; // só em "novo"
+    in property <string>  aviso;
+    in property <bool>    pode_prosseguir;
+    in property <string>  erro;
+    callback escolher_vendedor(int);
+    callback escolher_turno(int);
+    callback prosseguir(string);
+    callback cancelar();
+
+    // prosseguir com cara de habilitado: situação ok e valor preenchido
+    // quando o campo está habilitado (a regra de verdade revalida no Rust)
+    private property <bool> liberado: root.pode_prosseguir
+        && (!root.valor_habilitado || valor.texto != "");
+
+    width: 100%;
+    height: 100%;
+    background: #000000a0;
+    TouchArea { } // engole cliques — modal
+
+    function tentar_prosseguir() {
+        if root.liberado { root.prosseguir(valor.texto); }
+    }
+
+    // foco inicial: turno quando o vendedor já veio escolhido (quase
+    // sempre — a pré-seleção é o usuário logado), senão o vendedor
+    Timer {
+        interval: 60ms;
+        triggered => {
+            if root.vendedor_sel >= 0 {
+                sel-turno.focar();
+                root.foco_atual = 1;
+            } else {
+                sel-vendedor.focar();
+                root.foco_atual = 0;
+            }
+            self.running = false;
+        }
+    }
+
+    // o valor digitado/gravado acompanha o turno escolhido: em novo o
+    // campo nasce vazio; em aberto/fechado mostra o valor gravado
+    changed valor_txt => { valor.texto = root.valor_txt; }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        // captura antes dos filhos: o TextInput do valor consumiria o
+        // ESC e o TAB nunca chegaria à cadeia — mesmo padrão da tela Caixa
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                // com lista aberta o ESC é dela (fecha SÓ a lista) —
+                // o select trata a própria tecla
+                if sel-vendedor.aberta || sel-turno.aberta { return reject; }
+                root.cancelar();
+                return accept;
+            }
+            if event.text == Key.Tab {
+                // vendedor → turno → valor (o valor entra no ciclo só
+                // habilitado); SHIFT+TAB no sentido contrário
+                if event.modifiers.shift {
+                    if root.foco_atual == 0 {
+                        if root.valor_habilitado {
+                            valor.focar();
+                            root.foco_atual = 2;
+                        } else {
+                            sel-turno.focar();
+                            root.foco_atual = 1;
+                        }
+                    } else if root.foco_atual == 1 {
+                        sel-vendedor.focar();
+                        root.foco_atual = 0;
+                    } else {
+                        sel-turno.focar();
+                        root.foco_atual = 1;
+                    }
+                } else {
+                    if root.foco_atual == 0 {
+                        sel-turno.focar();
+                        root.foco_atual = 1;
+                    } else if root.foco_atual == 1 {
+                        if root.valor_habilitado {
+                            valor.focar();
+                            root.foco_atual = 2;
+                        } else {
+                            sel-vendedor.focar();
+                            root.foco_atual = 0;
+                        }
+                    } else {
+                        sel-vendedor.focar();
+                        root.foco_atual = 0;
+                    }
+                }
+                return accept;
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancelar(); return accept; }
+            if event.text == Key.Return {
+                // ENTER nunca vaza para a venda por baixo; desabilitado
+                // não chama nada — a revalidação é do Rust de qualquer jeito
+                root.tentar_prosseguir();
+                return accept;
+            }
+            reject
+        }
+
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 520px;
+            height: col.preferred-height + 48px;
+
+            col := VerticalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: self.preferred-height;
+                spacing: 14px;
+
+                // título + data da venda em mono à direita
+                HorizontalLayout {
+                    height: 24px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Entrada no caixa";
+                        font-family: Nx.f-head;
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Data da venda: " + root.data_txt;
+                        font-family: Nx.f-mono;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // linha de campos — recipiente com z elevado quando uma
+                // lista abre: a lista passa por cima dos botões abaixo
+                campos := Rectangle {
+                    height: 68px;
+                    z: sel-vendedor.aberta || sel-turno.aberta ? 10 : 0;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        sel-vendedor := NxSelect {
+                            horizontal-stretch: 1;
+                            rotulo: "VENDEDOR";
+                            opcoes: root.vendedores;
+                            selecionado <=> root.vendedor-sel-internal;
+                            vazio: "escolha";
+                            altura-janela: root.height;
+                            escolheu(i) => { root.escolher_vendedor(i); }
+                            abriu => { root.foco_atual = 0; }
+                        }
+                        sel-turno := NxSelect {
+                            width: 88px;
+                            rotulo: "TURNO";
+                            opcoes: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+                            selecionado <=> root.turno-sel-internal;
+                            vazio: "—";
+                            digitos: true;
+                            altura-janela: root.height;
+                            escolheu(i) => { root.escolher_turno(i + 1); }
+                            abriu => { root.foco_atual = 1; }
+                        }
+                        valor := NxInput {
+                            width: 160px;
+                            rotulo: "INÍCIO DO TURNO";
+                            placeholder: "0,00";
+                            direita: true;
+                            texto: root.valor_txt;
+                            habilitado: root.valor_habilitado;
+                            aceito => { root.tentar_prosseguir(); }
+                        }
+                    }
+                }
+
+                // aviso/erro entre os campos e os botões — erro (danger)
+                // tem precedência sobre o aviso da situação. Altura
+                // reservada para DUAS linhas: os textos de situação do
+                // turno são longos e não podem sair elididos
+                Text {
+                    height: 32px;
+                    text: root.erro != "" ? root.erro : root.aviso;
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: root.erro != "" ? Nx.danger : Nx.violet-hi;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "CANCELAR";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicou => { root.cancelar(); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1.6;
+                        opacity: root.liberado ? 1 : 0.45;
+                        AcaoTecla {
+                            tecla: "ENTER";
+                            rotulo: "PROSSEGUIR";
+                            primario: true;
+                            habilitado: root.liberado;
+                            height: 44px; // par com o cancelar ao lado
+                            width: 100%;
+                            clicou => { root.tentar_prosseguir(); }
+                        }
+                        // esmaecido não clica — cobre o botão sem o esconder
+                        if !root.liberado : TouchArea {
+                            width: 100%;
+                            height: 100%;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // espelhos internos das escolhas: as props chegam do Rust a cada
+    // callback; o binding de mão dupla deixa a seta/dígito mudar o campo
+    // antes da resposta (e o `changed` ressincroniza com o Rust)
+    in-out property <int> vendedor-sel-internal: root.vendedor_sel;
+    changed vendedor_sel => { root.vendedor-sel-internal = root.vendedor_sel; }
+    // campo com foco no ciclo de TAB: 0 vendedor, 1 turno, 2 valor —
+    // o Slint não tem cadeia de TAB automática; o diálogo pede a ordem
+    // da regra (vendedor → turno → valor) explicitamente
+    private property <int> foco_atual: 0;
+    in-out property <int> turno-sel-internal:
+        root.turno_sel >= 1 && root.turno_sel <= 10 ? root.turno_sel - 1 : -1;
+
+    changed turno_sel => {
+        root.turno-sel-internal = root.turno_sel >= 1 && root.turno_sel <= 10
+            ? root.turno_sel - 1 : -1;
+    }
+}

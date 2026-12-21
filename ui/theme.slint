@@ -1,0 +1,49 @@
+// ============================================================================
+// NEXORA PDV — tokens de tema (slice 03) — "Plinto e Voxel".
+// Direção: docs/design/VISUAL-DIRECTION.md · movimento: MOTION-SYSTEM.md.
+//
+// REGRA: nenhuma duração literal pode existir em `animate` fora deste
+// arquivo — componentes usam só os tokens `Fx.*`. Curva única do
+// aplicativo: cubic-bezier(0.23, 1, 0.32, 1).
+// ============================================================================
+
+// ---------- tokens de cor (design-system/nexora-pdv/tokens.css + tons do
+// Plinto e Voxel, todos da rampa da marca) ----------
+export global Nx {
+    out property <color>  bg:        #0b0e14;
+    out property <color>  card:      #141b26;
+    out property <color>  muted:     #1a2230;
+    out property <color>  line:      #212a39; // linha fina: divisores e moldura
+    out property <color>  border:    #2e3d52; // contorno de controles
+    out property <color>  fg:        #f4f2ff;
+    out property <color>  fg-muted:  #8b98b3;
+    out property <color>  violet:    #7b5cff;
+    out property <color>  violet-hi: #a48dff;
+    out property <color>  lavanda:   #e6dfff;
+    out property <color>  danger:    #f87171;
+    out property <color>  warn:      #fbbf24; // aviso informativo (slice 06)
+    out property <color>  ok:        #4ade80; // FINALIZADA / troco
+    out property <string> f-mono:    "JetBrains Mono";
+    out property <string> f-head:    "Space Grotesk";
+    out property <string> f-body:    "Inter";
+
+    // Plinto e Voxel (VISUAL-DIRECTION.md §2)
+    out property <color>  poco:              #070a0f; // fundo rebaixado do poço
+    out property <color>  plinto-topo:       #182130; // topo do degradê do plinto
+    out property <color>  violeta-sombra:    #5a41d6; // lateral do voxel violeta
+    out property <color>  ardosia:           #51687f; // aresta iluminada (detalhes)
+    out property <color>  voxel-neutro-topo: #212b3a; // topo do degradê neutro
+    out property <color>  voxel-neutro-lado: #0d1118; // lateral do voxel neutro
+}
+
+// Movimento resolvido pelo nível visual (docs/design/MOTION-SYSTEM.md):
+// `aprimorado` é definido pelo Rust no boot; no modo otimizado TODAS as
+// durações são zero — troca instantânea.
+export global Fx {
+    in property <bool> aprimorado: true;
+    out property <duration> toque: aprimorado ? 90ms : 0ms;   // curso do voxel ao apertar
+    out property <duration> estado: aprimorado ? 120ms : 0ms; // cor de fundo/borda em hover e foco
+    out property <duration> aviso: aprimorado ? 140ms : 0ms;  // aviso de erro, "processando"
+    out property <duration> modal: aprimorado ? 160ms : 0ms;  // diálogo de autorização
+    out property <duration> palco: aprimorado ? 420ms : 0ms;  // entrada da tela de login (uma vez)
+}

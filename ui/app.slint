@@ -1,0 +1,300 @@
+// ============================================================================
+// NEXORA PDV — janela raiz.
+// Instancia PdvScreen e RE-EXPÕE todas as props/callbacks:
+// é isso que faz o Slint gerar a API em `AppWindow` para o Rust (main.rs).
+// ============================================================================
+
+import { PdvScreen, PdvItemLinha, PdvCanceladoLinha, PdvProdutoHit, PdvPagamento, DicaRodape } from "pdv.slint";
+import { LoginScreen } from "login.slint";
+import { InicioScreen, ModuloInicio, MenuFolha, MenuItem, MenuRaiz } from "inicio.slint";
+import { CaixaScreen, CaixaForma, CaixaMovimento, CaixaTurnoLinha } from "caixa.slint";
+import { Fx } from "theme.slint";
+
+// Re-exporta os tipos da borda para o Rust (slint::include_modules!).
+export { PdvItemLinha, PdvCanceladoLinha, PdvProdutoHit, PdvPagamento, DicaRodape }
+export { ModuloInicio }
+
+// ---- catálogo de menus da barra superior (slice 04) ----
+// Árvore de profundidade 2: folha do submenu não tem filhos — por isso
+// `MenuFolha` existe separada de `MenuItem` (o Slint não admite struct
+// recursiva). Os structs NASCEM em inicio.slint (o Slint proíbe import
+// circular) e são reexportados aqui — o contrato público é este arquivo.
+export { MenuFolha, MenuItem, MenuRaiz }
+// Slice 05 — structs da tela Caixa (nascem em caixa.slint, reexportados
+// aqui: o contrato público é este arquivo)
+export { CaixaForma, CaixaMovimento, CaixaTurnoLinha }
+// Nível visual — o Rust resolve no boot e liga/desliga os efeitos.
+export { Fx }
+
+export component AppWindow inherits Window {
+    title: "NEXORA PDV";
+    preferred-width: 1366px;
+    preferred-height: 720px;
+    min-width: 960px;
+    min-height: 620px;
+    background: #0b0e14;
+
+    // ---- forwarding: in-properties do PdvScreen ----
+    in property <[PdvItemLinha]>  itens <=> pdv.itens;
+    in property <[PdvProdutoHit]> sugestoes <=> pdv.sugestoes;
+    in property <[PdvPagamento]>  pagamentos <=> pdv.pagamentos;
+    in property <string> total_txt <=> pdv.total_txt;
+    in property <string> pago_txt <=> pdv.pago_txt;
+    in property <string> restante_txt <=> pdv.restante_txt;
+    in property <string> troco_txt <=> pdv.troco_txt;
+    in property <string> numero_venda <=> pdv.numero_venda;
+    in property <string> operador_txt <=> pdv.operador_txt;
+    in property <string> usuario_txt <=> pdv.usuario_txt;
+    in property <string> turno_txt <=> pdv.turno_txt;
+    in property <string> status_txt <=> pdv.status_txt;
+    in property <string> erro_txt <=> pdv.erro_txt;
+    in property <bool>   pagamento_aberto <=> pdv.pagamento_aberto;
+    in property <bool>   exige_autorizacao <=> pdv.exige_autorizacao;
+    in property <string> autorizacao_motivo <=> pdv.autorizacao_motivo;
+    in property <string> recibo_txt <=> pdv.recibo_txt;
+    in property <bool>   recibo_visivel <=> pdv.recibo_visivel;
+    in property <bool>   processando <=> pdv.processando;
+    // slice 05/06: turno aberto na estação (informativo — a guarda é
+    // do serviço; quem abre/reabre turno é a entrada em Vender)
+    in property <bool>   caixa_aberto <=> pdv.caixa_aberto;
+
+    // slice 06: despacho de teclas, confirmações, finalização
+    in property <string> confirmacao <=> pdv.confirmacao;
+    in property <string> confirmacao_txt <=> pdv.confirmacao_txt;
+    in property <string> aviso_txt <=> pdv.aviso_txt;
+    in property <string> finalizacao <=> pdv.finalizacao;
+    in property <int>    forma_sel <=> pdv.forma_sel_fin;
+    in property <string> valor_sugerido <=> pdv.valor_sugerido;
+    in property <[string]> misto_valores <=> pdv.misto_valores;
+    in property <[DicaRodape]> dicas_rodape <=> pdv.dicas_rodape;
+    in property <string> ui_cmd <=> pdv.ui_cmd;
+    in property <int>    ui_cmd_rev <=> pdv.ui_cmd_rev;
+    in property <[PdvCanceladoLinha]> cancelados <=> pdv.cancelados;
+    in property <string> qtd_total_txt <=> pdv.qtd_total_txt;
+    in property <string> data_txt <=> pdv.data_txt;
+    in property <bool>   data_destaque <=> pdv.data_destaque;
+
+    // slice 06 parte 5: camada de funções do PDV
+    in property <string> funcoes_camada <=> pdv.funcoes_camada;
+    in property <string> funcoes_aviso <=> pdv.funcoes_aviso;
+    in property <string> funcoes_erro <=> pdv.funcoes_erro;
+    in property <string> funcoes_contexto <=> pdv.funcoes_contexto;
+    in property <string> data_vigente_txt <=> pdv.data_vigente_txt;
+    in property <string> segunda_via_txt <=> pdv.segunda_via_txt;
+    in property <string> segunda_via_msg <=> pdv.segunda_via_msg;
+    in property <bool>   segunda_via_tem_cupom <=> pdv.segunda_via_tem_cupom;
+    in property <string> calculadora_visor <=> pdv.calculadora_visor;
+    in property <string> calculadora_conta <=> pdv.calculadora_conta;
+    in property <string> instrucoes_txt <=> pdv.instrucoes_txt;
+    in property <bool>   funcoes_exige_autorizacao <=> pdv.funcoes_exige_autorizacao;
+    in property <string> funcoes_autorizacao_motivo <=> pdv.funcoes_autorizacao_motivo;
+
+    // slice 06: entrada em Vender (vendedor + turno + valor inicial)
+    in property <bool>   entrada_visivel <=> pdv.entrada_visivel;
+    in property <string> entrada_data_txt <=> pdv.entrada_data_txt;
+    in property <[string]> entrada_vendedores <=> pdv.entrada_vendedores;
+    in property <int>    entrada_vendedor_sel <=> pdv.entrada_vendedor_sel;
+    in property <int>    entrada_turno_sel <=> pdv.entrada_turno_sel;
+    in property <string> entrada_situacao <=> pdv.entrada_situacao;
+    in property <string> entrada_valor_txt <=> pdv.entrada_valor_txt;
+    in property <bool>   entrada_valor_habilitado <=> pdv.entrada_valor_habilitado;
+    in property <string> entrada_aviso <=> pdv.entrada_aviso;
+    in property <bool>   entrada_pode_prosseguir <=> pdv.entrada_pode_prosseguir;
+    in property <string> entrada_erro <=> pdv.entrada_erro;
+    in property <bool>   entrada_exige_autorizacao <=> pdv.entrada_exige_autorizacao;
+    in property <string> entrada_autorizacao_motivo <=> pdv.entrada_autorizacao_motivo;
+
+    // ---- forwarding: callbacks do PdvScreen ----
+    callback buscar <=> pdv.buscar;
+    callback adicionar_item <=> pdv.adicionar_item;
+    callback selecionar_sugestao <=> pdv.selecionar_sugestao;
+    callback cancelar_item <=> pdv.cancelar_item;
+    callback desconto_item <=> pdv.desconto_item;
+    callback adicionar_pagamento <=> pdv.adicionar_pagamento;
+    callback confirmar_venda <=> pdv.confirmar_venda;
+    callback cancelar_venda <=> pdv.cancelar_venda;
+    callback autorizar_gerente <=> pdv.autorizar_gerente;
+    callback fechar_recibo <=> pdv.fechar_recibo;
+    callback reimprimir <=> pdv.reimprimir;
+    // slice 06 — despacho de teclas/confirmações/finalização. A venda
+    // não navega mais sozinha: "Sair do PDV" é confirmado no Rust e a
+    // sessão troca de tela; trocar_operador/voltar_inicio seguem para
+    // as telas Início e Caixa, que os chamam direto.
+    callback tecla <=> pdv.tecla;
+    callback responder_confirmacao <=> pdv.responder_confirmacao;
+    callback cancelar_item_codigo <=> pdv.cancelar_item_codigo;
+    callback remover_forma <=> pdv.remover_forma;
+    callback trocar_operador();
+    callback voltar_inicio();
+    // slice 06 — entrada em Vender
+    callback entrada_escolher_vendedor <=> pdv.entrada_escolher_vendedor;
+    callback entrada_escolher_turno <=> pdv.entrada_escolher_turno;
+    callback entrada_prosseguir <=> pdv.entrada_prosseguir;
+    callback entrada_autorizar <=> pdv.entrada_autorizar;
+    callback entrada_cancelar <=> pdv.entrada_cancelar;
+    // slice 06 parte 5: funções do PDV
+    callback funcoes_aporte <=> pdv.funcoes_aporte;
+    callback funcoes_sangria <=> pdv.funcoes_sangria;
+    callback autorizar_funcao <=> pdv.autorizar_funcao;
+    callback alterar_data_venda <=> pdv.alterar_data_venda;
+    callback segunda_via_pesquisar <=> pdv.segunda_via_pesquisar;
+    callback segunda_via_reimprimir <=> pdv.segunda_via_reimprimir;
+
+    // ---- tela Caixa do dia (slice 05) — snapshot formatado no Rust ----
+    in property <string> caixa_turno_txt;
+    in property <string> caixa_aberto_em_txt;
+    in property <string> caixa_operador_txt;      // quem abriu o turno
+    in property <string> caixa_inicial_txt;
+    in property <string> caixa_saldo_txt;
+    in property <[CaixaForma]> caixa_formas;
+    in property <[CaixaMovimento]> caixa_movimentos;
+    in property <[CaixaTurnoLinha]> caixa_turnos;
+    in property <string> caixa_lista;             // "movimentos" | "fechados" | "todos"
+    in property <string> caixa_erro;
+    in property <int>    caixa_rev;               // +1 por operação bem-sucedida
+    in property <bool>   caixa_exige_autorizacao;
+    in property <string> caixa_autorizacao_motivo;
+    in property <bool>   caixa_fechamento_visivel;
+    in property <string> caixa_fech_calculado;
+    in property <string> caixa_fech_contado;
+    in property <string> caixa_fech_diferenca;
+    in property <string> caixa_fech_estado;       // "confere" | "sobra" | "falta"
+    // slice 06 parte 5: diálogo a abrir ao entrar na tela Caixa pelo
+    // menu Financeiro ("entrada"/"retirada" + contador de acionamento)
+    in property <string> caixa_dialogo_inicial;
+    in property <int>    caixa_dialogo_inicial_rev;
+    callback aporte_caixa(string, string);
+    callback sangria_caixa(string, string);
+    callback fechar_caixa(string);
+    callback autorizar_caixa(string, string);
+    callback caixa_listar(string);
+    callback fechar_resultado_caixa();
+
+    // ---- sessão (slice 03): tela raiz + erro de login ----
+    // "primeiro-acesso" | "login" | "inicio" | "pdv" — o Rust espelha
+    // `Sessao::tela`.
+    in property <string> sessao_tela: "login";
+    in property <string> sessao_erro;
+    in property <string> estacao_txt: "CAIXA 01";
+    callback entrar(string, string);                            // login, pin
+    callback criar_primeiro_acesso(string, string, string, string); // nome, login, pin, confirmação
+
+    // ---- tela inicial de módulos (slice 03, parte C) ----
+    in property <[ModuloInicio]> modulos;
+    // slice 06: confirmação "Sair do NEXORA?" na tela Início
+    in property <bool> confirma_sair;
+    in property <string> inicio_vendas_txt: "—";
+    in property <string> inicio_total_txt: "—";
+    in property <string> inicio_data_txt;
+    in property <string> inicio_aviso;
+    in property <string> inicio_caixa_txt: "—";   // "Aberto · turno n" | "Fechado"
+    callback abrir_modulo(string);
+
+    // ---- barra de menus e diálogos da tela Inicio (slice 04) ----
+    in property <[MenuRaiz]> menus;
+    in property <string> sessao_dialogo;   // "" | "sobre" | "alterar-senha"
+    in property <string> dialogo_erro;
+    in property <string> sobre_versao;
+    in property <string> sobre_operador;
+    in property <string> sobre_banco;
+    callback acionar_menu(string);
+    callback fechar_dialogo();
+    callback alterar_senha(string, string, string); // atual, nova, confirmação
+
+    // volta ao PDV -> o campo de busca retoma o foco (pronto para o bipe)
+    changed sessao_tela => {
+        if sessao_tela == "pdv" {
+            pdv.ativar();
+        }
+    }
+
+    // O PDV segue sempre instanciado — estado da venda sobrevive à ida
+    // à tela inicial/login (a troca de operador em si fecha a bridge no
+    // Rust; isto aqui é só sobre não perder a árvore de elementos).
+    pdv := PdvScreen {
+        width: 100%;
+        height: 100%;
+        visible: sessao_tela == "pdv";
+    }
+
+    // Tela Caixa do dia: recriada a cada ida (o `if` destrói e recria —
+    // diálogos e foco nascem limpos; o estado de verdade vive no Rust).
+    if sessao_tela == "caixa" : CaixaScreen {
+        width: 100%;
+        height: 100%;
+        aberto: root.caixa_aberto;
+        turno_txt: root.caixa_turno_txt;
+        aberto_em_txt: root.caixa_aberto_em_txt;
+        operador_txt: root.usuario_txt + " · CAIXA 01";
+        turno_operador_txt: root.caixa_operador_txt;
+        inicial_txt: root.caixa_inicial_txt;
+        saldo_txt: root.caixa_saldo_txt;
+        formas: root.caixa_formas;
+        movimentos: root.caixa_movimentos;
+        turnos: root.caixa_turnos;
+        lista: root.caixa_lista;
+        erro: root.caixa_erro;
+        rev: root.caixa_rev;
+        exige_autorizacao: root.caixa_exige_autorizacao;
+        autorizacao_motivo: root.caixa_autorizacao_motivo;
+        fechamento_visivel: root.caixa_fechamento_visivel;
+        dialogo_inicial: root.caixa_dialogo_inicial;
+        dialogo_inicial_rev: root.caixa_dialogo_inicial_rev;
+        fech_calculado: root.caixa_fech_calculado;
+        fech_contado: root.caixa_fech_contado;
+        fech_diferenca: root.caixa_fech_diferenca;
+        fech_estado: root.caixa_fech_estado;
+        voltar_inicio => { root.voltar_inicio(); }
+        trocar_operador => { root.trocar_operador(); }
+        ir_para_entrada => { root.abrir_modulo("vender"); }
+        aporte_caixa(valor, descricao) => { root.aporte_caixa(valor, descricao); }
+        sangria_caixa(valor, motivo) => { root.sangria_caixa(valor, motivo); }
+        fechar_caixa(contado) => { root.fechar_caixa(contado); }
+        autorizar_caixa(login, senha) => { root.autorizar_caixa(login, senha); }
+        caixa_listar(qual) => { root.caixa_listar(qual); }
+        fechar_resultado_caixa => { root.fechar_resultado_caixa(); }
+    }
+
+    // Tela inicial de módulos: recriada a cada volta (o `if` destrói e
+    // recria — seleção e avisos nascem limpos).
+    if sessao_tela == "inicio" : InicioScreen {
+        width: 100%;
+        height: 100%;
+        modulos: root.modulos;
+        operador_txt: root.usuario_txt + " · CAIXA 01";
+        vendas_txt: root.inicio_vendas_txt;
+        total_txt: root.inicio_total_txt;
+        data_txt: root.inicio_data_txt;
+        aviso_txt: root.inicio_aviso;
+        caixa_txt: root.inicio_caixa_txt;
+        menus: root.menus;
+        sessao_dialogo: root.sessao_dialogo;
+        dialogo_erro: root.dialogo_erro;
+        sobre_versao: root.sobre_versao;
+        sobre_operador: root.sobre_operador;
+        sobre_banco: root.sobre_banco;
+        confirma_sair: root.confirma_sair;
+        abrir_modulo(chave) => { root.abrir_modulo(chave); }
+        trocar_operador => { root.trocar_operador(); }
+        acionar_menu(id) => { root.acionar_menu(id); }
+        fechar_dialogo => { root.fechar_dialogo(); }
+        alterar_senha(atual, nova, confirmacao) => {
+            root.alterar_senha(atual, nova, confirmacao);
+        }
+        tecla(t) => { root.tecla(t); }
+    }
+
+    // Login/primeiro acesso por cima: recriado a cada volta ao login
+    // (o `if` destrói e recria — a tela nasce limpa, sem PIN digitado).
+    if sessao_tela == "login" || sessao_tela == "primeiro-acesso" : LoginScreen {
+        width: 100%;
+        height: 100%;
+        primeiro_acesso: sessao_tela == "primeiro-acesso";
+        erro_txt: sessao_erro;
+        estacao_txt: root.estacao_txt;
+        entrar(login, pin) => { root.entrar(login, pin); }
+        criar(nome, login, pin, confirmacao) => {
+            root.criar_primeiro_acesso(nome, login, pin, confirmacao);
+        }
+    }
+}

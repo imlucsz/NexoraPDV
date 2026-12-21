@@ -1,0 +1,1141 @@
+// ============================================================================
+// NEXORA PDV — tela "Caixa do dia" (slice 05).
+// À esquerda o poço do turno (saldo em dinheiro em destaque + resumo por
+// forma de pagamento) e as ações em voxel; à direita a lista de
+// movimentos do turno ou a grade de turnos (F5/F6 e menus trocam).
+// Fechamento é CONTAGEM CEGA: o diálogo de fechamento não mostra o
+// calculado; o resultado (calculado/contado/diferença) só aparece
+// depois de confirmado. Regra de negócio NUNCA aqui — a tela ecoa
+// textos prontos do Rust e devolve texto digitado.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, Poco, KeyCap, Rotulo, Dica, NxInput, AcaoTecla } from "components.slint";
+import { DialogoAutorizacao } from "dialogos.slint";
+
+// ---- structs da borda (nascem aqui e são reexportados por app.slint —
+// mesmo arranjo dos structs de menu em inicio.slint: o Slint proíbe
+// import circular) ----
+export struct CaixaForma     { forma: string, entradas: string, saidas: string }
+export struct CaixaMovimento { hora: string, tipo: string, forma: string, descricao: string, valor: string, saida: bool }
+export struct CaixaTurnoLinha { numero: string, abertura: string, fechamento: string, operador: string,
+                                inicial: string, calculado: string, contado: string, diferenca: string }
+
+// Linha da tabela por forma de pagamento.
+component LinhaForma inherits Rectangle {
+    in property <CaixaForma> item;
+    height: 30px;
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.item.forma;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.entradas;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg;
+            width: 96px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.saidas;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 96px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Linha de movimento do turno: hora | tipo | forma | descrição | valor.
+component LinhaMovimento inherits Rectangle {
+    in property <CaixaMovimento> item;
+    height: 36px;
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: root.item.hora;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 64px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.tipo;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: Nx.fg;
+            width: 120px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.forma;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: Nx.fg-muted;
+            width: 120px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.descricao;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.valor;
+            font-family: Nx.f-mono;
+            font-size: 13px;
+            font-weight: 700;
+            color: root.item.saida ? Nx.danger : Nx.fg;
+            width: 120px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Linha da grade de turnos (fechados / inícios).
+component LinhaTurno inherits Rectangle {
+    in property <CaixaTurnoLinha> item;
+    height: 36px;
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            text: root.item.numero;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 28px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.abertura;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg;
+            width: 96px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.fechamento;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 96px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.operador;
+            font-family: Nx.f-body;
+            font-size: 12px;
+            color: Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        for par in [
+            { v: root.item.inicial, c: Nx.fg-muted },
+            { v: root.item.calculado, c: Nx.fg },
+            { v: root.item.contado, c: Nx.fg },
+            { v: root.item.diferenca, c: Nx.fg },
+        ] : Text {
+            text: par.v;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            font-weight: 500;
+            color: par.c;
+            width: 92px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component CaixaScreen inherits Rectangle {
+    // ---- snapshot formatado no Rust (nada aqui calcula regra) ----
+    in property <bool>   aberto;
+    in property <string> turno_txt;
+    in property <string> aberto_em_txt;
+    in property <string> operador_txt;   // operador logado (cabeçalho)
+    in property <string> turno_operador_txt; // quem abriu o turno
+    in property <string> inicial_txt;
+    in property <string> saldo_txt;
+    in property <[CaixaForma]> formas;
+    in property <[CaixaMovimento]> movimentos;
+    in property <[CaixaTurnoLinha]> turnos;
+    in property <string> lista;          // "movimentos" | "fechados" | "todos"
+    in property <string> erro;
+    in property <int>    rev;            // +1 por operação bem-sucedida
+    in property <bool>   exige_autorizacao;
+    in property <string> autorizacao_motivo;
+    in property <bool>   fechamento_visivel;
+    // menu Financeiro -> Entrada/Retirada no Caixa (slice 06 parte 5):
+    // "entrada"/"retirada" + contador — a tela abre o diálogo uma vez
+    // por acionamento do menu
+    in property <string> dialogo_inicial;
+    in property <int>    dialogo_inicial_rev;
+    in property <string> fech_calculado;
+    in property <string> fech_contado;
+    in property <string> fech_diferenca;
+    in property <string> fech_estado;    // "confere" | "sobra" | "falta"
+
+    callback voltar_inicio();
+    callback trocar_operador();
+    // slice 06: com caixa fechado o F2 leva à entrada em Vender — a
+    // abertura de turno não é mais um diálogo desta tela
+    callback ir_para_entrada();
+    callback aporte_caixa(string, string);
+    callback sangria_caixa(string, string);
+    callback fechar_caixa(string);
+    callback autorizar_caixa(string, string);
+    callback caixa_listar(string);
+    callback fechar_resultado_caixa();
+
+    background: Nx.bg;
+
+    // diálogo aberto na tela: 0 nenhum, 2 suprimento, 3 sangria,
+    // 4 fechar — o resultado e a autorização são dirigidos pelas props
+    // do Rust (fechamento_visivel / exige_autorizacao). Slice 06: a
+    // abertura de turno saiu daqui — F2 com caixa fechado leva à
+    // entrada em Vender
+    private property <int> dialogo: 0;
+    private property <int> dialogo_inicial_visto: 0;
+    changed dialogo_inicial_rev => {
+        if dialogo_inicial_rev != dialogo_inicial_visto {
+            dialogo_inicial_visto = dialogo_inicial_rev;
+            if dialogo_inicial == "entrada" && aberto {
+                dialogo = 2;
+            }
+            if dialogo_inicial == "retirada" && aberto {
+                dialogo = 3;
+            }
+        }
+    }
+
+    // operação bem-sucedida fecha o diálogo aberto (fracasso mantém —
+    // o erro aparece na linha de erro do próprio diálogo)
+    changed rev => {
+        dialogo = 0;
+        foco-fs.running = true;
+    }
+
+    // o foco morre com o input do diálogo destruído — sem ele o FocusScope
+    // raiz não recebe mais nenhuma tecla. Este timer o devolve à tela um
+    // frame depois de qualquer fechamento de camada modal.
+    foco-fs := Timer {
+        interval: 50ms;
+        running: false;
+        triggered => {
+            fs.focus();
+            self.running = false;
+        }
+    }
+
+    // autorização encerrada (sucesso OU desistência): o input do diálogo
+    // de autorização foi destruído — o foco volta à tela (com o diálogo
+    // de origem ainda aberto, ESC o cancela; os campos continuam ali)
+    changed exige_autorizacao => {
+        if !exige_autorizacao { foco-fs.running = true; }
+    }
+
+    function titulo_lista() -> string {
+        lista == "fechados" ? "CAIXAS FECHADOS" :
+        lista == "todos"    ? "TURNOS" : "MOVIMENTOS DO TURNO"
+    }
+
+    private property <[Dica]> dicas_fechado: [
+        { k: "F2",  d: "abrir caixa" },
+        { k: "F5",  d: "fechados" },
+        { k: "F6",  d: "movimentos" },
+        { k: "ESC", d: "início" },
+    ];
+    private property <[Dica]> dicas_aberto: [
+        { k: "F2",  d: "suprimento" },
+        { k: "F3",  d: "sangria" },
+        { k: "F4",  d: "fechar caixa" },
+        { k: "F5",  d: "fechados" },
+        { k: "F6",  d: "movimentos" },
+        { k: "ESC", d: "início" },
+    ];
+
+    // ao aparecer: o FocusScope raiz toma o foco (mesmo padrão das
+    // outras telas — foco exige um frame de visibilidade)
+    aparece := Timer {
+        interval: 60ms;
+        triggered => {
+            fs.focus();
+            aparece.running = false;
+        }
+    }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        // ESC precisa ser capturado ANTES do campo com foco: o TextInput
+        // o consome e ele nunca chegaria ao key-pressed — sem isto o
+        // cancelamento por teclado dos diálogos fica morto (mesmo padrão
+        // das setas no PDV). As demais teclas passam (reject) para o
+        // input receber normalmente.
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                if fechamento_visivel {
+                    fechar_resultado_caixa();
+                    return accept;
+                }
+                if exige_autorizacao {
+                    autorizar_caixa("", "");
+                    return accept;
+                }
+                if dialogo != 0 {
+                    dialogo = 0;
+                    foco-fs.running = true;
+                    return accept;
+                }
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            // ---- camadas modais: capturam o teclado por inteiro ----
+            if fechamento_visivel {
+                if event.text == Key.Escape || event.text == Key.Return {
+                    fechar_resultado_caixa();
+                }
+                return accept;
+            }
+            if exige_autorizacao {
+                if event.text == Key.Escape { autorizar_caixa("", ""); }
+                return accept;
+            }
+            if dialogo != 0 {
+                if event.text == Key.Escape {
+                    dialogo = 0;
+                    foco-fs.running = true;
+                }
+                // ENTER é dos campos (NxInput.aceito); o resto não passa
+                return accept;
+            }
+
+            // ---- tela base ----
+            if event.text == Key.F2 {
+                if aberto { dialogo = 2; } else { root.ir_para_entrada(); }
+            }
+            else if event.text == Key.F3 { if aberto { dialogo = 3; } }
+            else if event.text == Key.F4 { if aberto { dialogo = 4; } }
+            else if event.text == Key.F5 { caixa_listar("fechados"); }
+            else if event.text == Key.F6 { caixa_listar("movimentos"); }
+            else if event.text == Key.Escape { voltar_inicio(); }
+            else if event.text == Key.F12 { trocar_operador(); }
+            accept
+        }
+
+        VerticalLayout {
+            // ----- cabeçalho (48px) — mesma estrutura da tela Inicio -----
+            Plinto {
+                raio: 0px;
+                height: 48px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: 100%;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 0px;
+                    Text {
+                        text: "NEXORA";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 6px; }
+                    Text {
+                        text: "PDV";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 500;
+                        letter-spacing: 0.6px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    Rectangle {
+                        width: 1px;
+                        Rectangle {
+                            y: 14px;
+                            width: 1px;
+                            height: parent.height - 28px;
+                            background: Nx.border;
+                        }
+                    }
+                    Rectangle { width: 10px; }
+                    VerticalLayout {
+                        alignment: center;
+                        KeyCap { k: "ESC"; }
+                    }
+                    Rectangle { width: 5px; }
+                    Text {
+                        text: "início";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    Text {
+                        text: "Caixa do dia";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: operador_txt;
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle { width: 10px; }
+                    VerticalLayout {
+                        alignment: center;
+                        KeyCap { k: "F12"; }
+                    }
+                    Rectangle { width: 5px; }
+                    Text {
+                        text: "trocar";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ----- corpo: coluna do turno à esquerda, lista à direita -----
+            Rectangle {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    padding: 24px;
+                    spacing: 24px;
+
+                    // ------- coluna esquerda (400px fixos) -------
+                    VerticalLayout {
+                        width: 400px;
+                        spacing: 16px;
+
+                        // poço do turno — dois poços separados por
+                        // estado: o corpo condicional dentro de um poço
+                        // único media errado e o conteúdo vazava da
+                        // borda. Cada variante mede o próprio conteúdo
+                        // sempre instanciado, com 16px de respiro em
+                        // cima e embaixo.
+                        if aberto : Poco {
+                            height: poco-corpo-a.preferred-height + 32px;
+                            poco-corpo-a := VerticalLayout {
+                                x: 16px;
+                                y: 16px;
+                                width: parent.width - 32px;
+                                height: self.preferred-height;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Rotulo { text: "TURNO"; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                Text {
+                                    text: turno_txt;
+                                    font-family: Nx.f-head;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    color: Nx.fg;
+                                }
+                                for par in [
+                                    { r: "Aberto em", v: aberto_em_txt },
+                                    { r: "Operador", v: turno_operador_txt },
+                                    { r: "Valor inicial", v: inicial_txt },
+                                ] : HorizontalLayout {
+                                    Text {
+                                        text: par.r;
+                                        font-family: Nx.f-body;
+                                        font-size: 12px;
+                                        color: Nx.fg-muted;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: par.v;
+                                        font-family: Nx.f-mono;
+                                        font-size: 13px;
+                                        color: Nx.fg;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 1px;
+                                    background: Nx.line;
+                                }
+                                Rotulo { text: "SALDO EM DINHEIRO"; }
+                                Text {
+                                    text: saldo_txt;
+                                    font-family: Nx.f-mono;
+                                    font-size: 40px;
+                                    font-weight: 700;
+                                    color: Nx.fg;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                        if !aberto : Poco {
+                            height: poco-corpo-f.preferred-height + 32px;
+                            poco-corpo-f := VerticalLayout {
+                                x: 16px;
+                                y: 16px;
+                                width: parent.width - 32px;
+                                height: self.preferred-height;
+                                spacing: 8px;
+                                Text {
+                                    text: "Caixa fechado";
+                                    font-family: Nx.f-head;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    color: Nx.fg;
+                                }
+                                Text {
+                                    text: "Abra o caixa para começar a vender.";
+                                    font-family: Nx.f-body;
+                                    font-size: 13px;
+                                    color: Nx.fg-muted;
+                                }
+                            }
+                        }
+
+                        // tabela por forma de pagamento (só com caixa aberto)
+                        if aberto : VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Rotulo {
+                                    text: "POR FORMA DE PAGAMENTO";
+                                    horizontal-stretch: 1;
+                                }
+                                Rotulo {
+                                    text: "ENTRADAS";
+                                    width: 96px;
+                                    horizontal-alignment: right;
+                                }
+                                Rotulo {
+                                    text: "SAÍDAS";
+                                    width: 96px;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            if formas.length == 0 : Text {
+                                height: 30px;
+                                text: "Nenhum movimento.";
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                color: Nx.fg-muted;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                            for f in formas : LinhaForma { item: f; }
+                        }
+
+                        // ações ancoradas embaixo
+                        Rectangle { vertical-stretch: 1; }
+                        if !aberto : AcaoTecla {
+                            tecla: "F2";
+                            rotulo: "ABRIR CAIXA";
+                            primario: true;
+                            clicou => { root.ir_para_entrada(); }
+                        }
+                        if aberto : VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                AcaoTecla {
+                                    tecla: "F2";
+                                    rotulo: "SUPRIMENTO";
+                                    horizontal-stretch: 1;
+                                    clicou => { dialogo = 2; }
+                                }
+                                AcaoTecla {
+                                    tecla: "F3";
+                                    rotulo: "SANGRIA";
+                                    horizontal-stretch: 1;
+                                    clicou => { dialogo = 3; }
+                                }
+                            }
+                            AcaoTecla {
+                                tecla: "F4";
+                                rotulo: "FECHAR CAIXA";
+                                primario: true;
+                                clicou => { dialogo = 4; }
+                            }
+                        }
+                    }
+
+                    // ------- coluna direita: lista -------
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+
+                        // cabeçalho da lista: título + seletores F5/F6
+                        HorizontalLayout {
+                            height: 24px;
+                            spacing: 6px;
+                            Rotulo {
+                                text: titulo_lista();
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                KeyCap { k: "F5"; }
+                            }
+                            Text {
+                                text: "fechados";
+                                font-family: Nx.f-body;
+                                font-size: 12px;
+                                color: lista == "fechados" ? Nx.fg : Nx.fg-muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { width: 8px; }
+                            VerticalLayout {
+                                alignment: center;
+                                KeyCap { k: "F6"; }
+                            }
+                            Text {
+                                text: "movimentos";
+                                font-family: Nx.f-body;
+                                font-size: 12px;
+                                color: lista == "movimentos" ? Nx.fg : Nx.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Nx.line;
+                            background: Nx.card;
+                            clip: true;
+
+                            // ---- movimentos do turno ----
+                            if lista == "movimentos" : Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                // cabeçalho de coluna FIXO (não rola) —
+                                // mesma métrica da LinhaMovimento
+                                HorizontalLayout {
+                                    y: 0;
+                                    width: 100%;
+                                    height: 28px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 12px;
+                                    Rotulo { text: "HORA"; width: 64px; }
+                                    Rotulo { text: "TIPO"; width: 120px; }
+                                    Rotulo { text: "FORMA"; width: 120px; }
+                                    Rotulo { text: "DESCRIÇÃO"; horizontal-stretch: 1; }
+                                    Rotulo { text: "VALOR"; width: 120px; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    y: 27px;
+                                    width: 100%;
+                                    height: 1px;
+                                    background: Nx.line;
+                                }
+                                if movimentos.length == 0 : Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: "Nenhum movimento neste turno.";
+                                    font-family: Nx.f-body;
+                                    font-size: 13px;
+                                    color: Nx.fg-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                movflick := Flickable {
+                                    y: 28px;
+                                    width: 100%;
+                                    height: parent.height - 28px;
+                                    content-height: movimentos.length * 36px;
+                                    VerticalLayout {
+                                        for m in movimentos : LinhaMovimento {
+                                            width: movflick.width;
+                                            item: m;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ---- grade de turnos ----
+                            if lista != "movimentos" : Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                // cabeçalho de coluna FIXO — mesma métrica
+                                // da LinhaTurno (padding 12, spacing 10)
+                                HorizontalLayout {
+                                    y: 0;
+                                    width: 100%;
+                                    height: 28px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    Rotulo { text: "Nº"; width: 28px; horizontal-alignment: right; }
+                                    Rotulo { text: "ABERTURA"; width: 96px; }
+                                    Rotulo { text: "FECHAMENTO"; width: 96px; }
+                                    Rotulo { text: "OPERADOR"; horizontal-stretch: 1; }
+                                    Rotulo { text: "INICIAL"; width: 92px; horizontal-alignment: right; }
+                                    Rotulo { text: "CALCULADO"; width: 92px; horizontal-alignment: right; }
+                                    Rotulo { text: "CONTADO"; width: 92px; horizontal-alignment: right; }
+                                    Rotulo { text: "DIFERENÇA"; width: 92px; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    y: 27px;
+                                    width: 100%;
+                                    height: 1px;
+                                    background: Nx.line;
+                                }
+                                if turnos.length == 0 : Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: "Nenhum turno encontrado.";
+                                    font-family: Nx.f-body;
+                                    font-size: 13px;
+                                    color: Nx.fg-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                turnflick := Flickable {
+                                    y: 28px;
+                                    width: 100%;
+                                    height: parent.height - 28px;
+                                    content-height: turnos.length * 36px;
+                                    VerticalLayout {
+                                        for t in turnos : LinhaTurno {
+                                            width: turnflick.width;
+                                            item: t;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ----- rodapé (32px): dicas válidas no estado atual -----
+            Rectangle {
+                height: 32px;
+                background: Nx.card;
+                Rectangle {
+                    y: 0;
+                    width: 100%;
+                    height: 1px;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-left: 20px;
+                    spacing: 18px;
+                    for d in (aberto ? dicas_aberto : dicas_fechado) : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: d.k; }
+                        }
+                        Text {
+                            text: d.d;
+                            font-family: Nx.f-body;
+                            font-size: 12px;
+                            color: Nx.fg-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==================== diálogos da tela ====================
+        // DENTRO do FocusScope, como no PDV: fora dele as teclas dos
+        // campos nunca passam pela camada modal e o ESC não cancela.
+
+    // ---- suprimento (F2 com caixa aberto) ----
+    if dialogo == 2 && !exige_autorizacao && !fechamento_visivel : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000a0;
+        TouchArea { }
+        Timer {
+            interval: 60ms;
+            triggered => {
+                sup-valor.focar();
+                self.running = false;
+            }
+        }
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 420px;
+            height: col-sup.preferred-height + 48px;
+            col-sup := VerticalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: self.preferred-height;
+                spacing: 14px;
+                Text {
+                    text: "Suprimento";
+                    font-family: Nx.f-head;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                }
+                sup-valor := NxInput {
+                    rotulo: "VALOR (R$)";
+                    placeholder: "0,00";
+                    direita: true;
+                    aceito => { sup-desc.focar(); }
+                }
+                sup-desc := NxInput {
+                    rotulo: "DESCRIÇÃO";
+                    aceito => { root.aporte_caixa(sup-valor.texto, sup-desc.texto); }
+                }
+                Text {
+                    height: 18px;
+                    text: root.erro;
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Nx.danger;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "CANCELAR";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicou => {
+                            dialogo = 0;
+                            foco-fs.running = true;
+                        }
+                    }
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: "CONFIRMAR";
+                        primario: true;
+                        height: 44px;
+                        horizontal-stretch: 1.6;
+                        clicou => { root.aporte_caixa(sup-valor.texto, sup-desc.texto); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- sangria (F3) ----
+    if dialogo == 3 && !exige_autorizacao && !fechamento_visivel : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000a0;
+        TouchArea { }
+        Timer {
+            interval: 60ms;
+            triggered => {
+                san-valor.focar();
+                self.running = false;
+            }
+        }
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 420px;
+            height: col-san.preferred-height + 48px;
+            col-san := VerticalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: self.preferred-height;
+                spacing: 14px;
+                Text {
+                    text: "Sangria";
+                    font-family: Nx.f-head;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                }
+                san-valor := NxInput {
+                    rotulo: "VALOR (R$)";
+                    placeholder: "0,00";
+                    direita: true;
+                    aceito => { san-motivo.focar(); }
+                }
+                san-motivo := NxInput {
+                    rotulo: "MOTIVO";
+                    aceito => { root.sangria_caixa(san-valor.texto, san-motivo.texto); }
+                }
+                Text {
+                    height: 18px;
+                    text: root.erro;
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Nx.danger;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "CANCELAR";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicou => {
+                            dialogo = 0;
+                            foco-fs.running = true;
+                        }
+                    }
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: "CONFIRMAR";
+                        primario: true;
+                        height: 44px;
+                        horizontal-stretch: 1.6;
+                        clicou => { root.sangria_caixa(san-valor.texto, san-motivo.texto); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- fechar caixa (F4) — CONTAGEM CEGA: o saldo calculado NÃO
+    // aparece aqui; o operador conta a gaveta e informa o total ----
+    if dialogo == 4 && !exige_autorizacao && !fechamento_visivel : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000a0;
+        TouchArea { }
+        Timer {
+            interval: 60ms;
+            triggered => {
+                fec-valor.focar();
+                self.running = false;
+            }
+        }
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 420px;
+            height: col-fec.preferred-height + 48px;
+            col-fec := VerticalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: self.preferred-height;
+                spacing: 14px;
+                Text {
+                    text: "Fechar caixa";
+                    font-family: Nx.f-head;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                }
+                Text {
+                    text: "Conte o dinheiro da gaveta e informe o total.";
+                    font-family: Nx.f-body;
+                    font-size: 13px;
+                    color: Nx.fg-muted;
+                    wrap: word-wrap;
+                }
+                fec-valor := NxInput {
+                    rotulo: "VALOR CONTADO (R$)";
+                    placeholder: "0,00";
+                    direita: true;
+                    aceito => { root.fechar_caixa(fec-valor.texto); }
+                }
+                Text {
+                    height: 18px;
+                    text: root.erro;
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Nx.danger;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "CANCELAR";
+                        height: 44px;
+                        horizontal-stretch: 1;
+                        clicou => {
+                            dialogo = 0;
+                            foco-fs.running = true;
+                        }
+                    }
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: "FECHAR CAIXA";
+                        primario: true;
+                        height: 44px;
+                        horizontal-stretch: 1.6;
+                        clicou => { root.fechar_caixa(fec-valor.texto); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- resultado do fechamento — calculado/contado/diferença só
+    // aparecem DEPOIS da contagem confirmada (contagem cega) ----
+    if fechamento_visivel : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000a0;
+        TouchArea { }
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 420px;
+            height: col-res.preferred-height + 48px;
+            col-res := VerticalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: self.preferred-height;
+                spacing: 14px;
+                Text {
+                    text: "Resultado do fechamento";
+                    font-family: Nx.f-head;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                }
+                for par in [
+                    { r: "Saldo calculado", v: fech_calculado },
+                    { r: "Valor contado", v: fech_contado },
+                    { r: "Diferença", v: fech_diferenca },
+                ] : HorizontalLayout {
+                    Text {
+                        text: par.r;
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: par.v;
+                        font-family: Nx.f-mono;
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                }
+                // selo de estado — confere/sobra em ok, falta em danger
+                Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    background: (fech_estado == "falta" ? Nx.danger : Nx.ok).with-alpha(0.12);
+                    border-width: 1px;
+                    border-color: (fech_estado == "falta" ? Nx.danger : Nx.ok).with-alpha(0.45);
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: fech_estado == "falta" ? "Falta" : fech_estado == "sobra" ? "Sobra" : "Confere";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: fech_estado == "falta" ? Nx.danger : Nx.ok;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                AcaoTecla {
+                    tecla: "ENTER";
+                    rotulo: "CONCLUIR";
+                    primario: true;
+                    height: 44px;
+                    clicou => { root.fechar_resultado_caixa(); }
+                }
+            }
+        }
+    }
+
+    // ---- autorização do gerente (sangria de perfil sem permissão) —
+    // por cima de TUDO, inclusive do diálogo de sangria que a originou
+    // (os campos digitados ficam preservados embaixo) ----
+    if exige_autorizacao : DialogoAutorizacao {
+        motivo: root.autorizacao_motivo;
+        erro: root.erro;
+        autorizar(login, senha) => { root.autorizar_caixa(login, senha); }
+    }
+    }
+}

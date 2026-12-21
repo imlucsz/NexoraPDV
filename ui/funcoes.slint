@@ -1,0 +1,590 @@
+// ============================================================================
+// funcoes.slint — camada de funções do PDV (CTRL+F, slice 06 §5)
+//
+// Um único overlay por cima da venda: painel de nove linhas tecla+rótulo
+// e os subdiálogos (entrada, retirada, alterar data, 2ª via, calculadora,
+// instruções). Nenhuma regra aqui — teclas viram `tecla(string)` e os
+// campos chamam os callbacks com o texto digitado; quem decide é a sessão.
+// O overlay inteiro só existe instanciado condicionalmente com a camada
+// aberta — nada invisível segura foco.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, Poco, KeyCap, Rotulo, NxInput, AcaoTecla } from "components.slint";
+import { DialogoAutorizacao } from "dialogos.slint";
+
+export component CamadaFuncoes inherits Rectangle {
+    in property <string> camada;            // "menu" | "entrada" | ... | "instrucoes"
+    in property <string> aviso;             // reservada dentro do painel
+    in property <string> erro;              // erro apresentável dos subdiálogos
+    in property <string> contexto;          // "VENDEDOR x · TURNO n"
+    in property <string> data_vigente;      // pré-preenche o campo da data
+    in property <string> sv_txt;            // cupom da 2ª via (mono)
+    in property <string> sv_msg;            // mensagem da 2ª via
+    in property <bool>   sv_tem_cupom;
+    in property <string> calc_visor;
+    in property <string> calc_conta;
+    in property <string> instrucoes;
+    in property <bool>   exige_autorizacao;
+    in property <string> autorizacao_motivo;
+
+    callback tecla(string);
+    callback aporte(string, string);        // valor, descrição
+    callback sangria(string, string);       // valor, motivo
+    callback alterar_data(string);          // dd/mm/aaaa
+    callback sv_pesquisar(string);          // número digitado
+    callback sv_reimprimir();
+    callback autorizar(string, string);     // login, senha do gerente
+
+    width: 100%;
+    height: 100%;
+    background: #000000a0;
+    TouchArea { } // engole cliques — modal por cima da venda
+
+    // --------------------------- painel de funções --------------------------
+    if camada == "menu" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 480px;
+        height: menu-col.preferred-height + 48px;
+        menu-col := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 4px;
+            Text {
+                height: 30px;
+                text: "FUNÇÕES DO PDV";
+                font-family: Nx.f-head;
+                font-size: 16px;
+                font-weight: 700;
+                color: Nx.lavanda;
+            }
+            for linha in [
+                { k: "F2",  n: "Entrada no caixa",          ok: true },
+                { k: "F3",  n: "Retirada do caixa",          ok: true },
+                { k: "F4",  n: "Alterar data da venda",      ok: true },
+                { k: "F5",  n: "Gerenciar vale-troco",       ok: false },
+                { k: "F6",  n: "2ª via de vendas",           ok: true },
+                { k: "F7",  n: "Calculadora",                ok: true },
+                { k: "F8",  n: "Instruções do PDV",          ok: true },
+                { k: "F9",  n: "Baixa de parcelamento",      ok: false },
+                { k: "F10", n: "Vender também no atacado",   ok: false },
+            ] : Rectangle {
+                height: 30px;
+                border-radius: 6px;
+                background: toque.has-hover ? Nx.muted : #00000000;
+                toque := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.tecla(linha.k); }
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 38px;
+                        KeyCap { k: linha.k; }
+                    }
+                    Text {
+                        text: linha.n;
+                        font-family: Nx.f-body;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: linha.ok ? Nx.fg : Nx.fg-muted;
+                        opacity: linha.ok ? 1 : 0.55;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            // aviso de reservada DENTRO do painel — o painel segue aberto
+            Text {
+                height: 20px;
+                text: root.aviso;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                font-weight: 600;
+                color: Nx.warn;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                KeyCap { k: "ESC"; }
+                Text {
+                    text: "fecha";
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    color: Nx.fg-muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // ---------------------- entrada / retirada no caixa ---------------------
+    if camada == "entrada" || camada == "retirada" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 460px;
+        height: mov-col.preferred-height + 48px;
+        mov-col := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 12px;
+            HorizontalLayout {
+                Text {
+                    text: camada == "entrada" ? "ENTRADA NO CAIXA" : "RETIRADA DO CAIXA";
+                    font-family: Nx.f-head;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Nx.lavanda;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    // vendedor e turno por cima da venda
+                    text: root.contexto;
+                    font-family: Nx.f-mono;
+                    font-size: 11px;
+                    color: Nx.fg-muted;
+                    vertical-alignment: center;
+                }
+            }
+            mov-valor := NxInput {
+                rotulo: "VALOR";
+                prefixo: "R$";
+                direita: true;
+                placeholder: "0,00";
+                aceito => {
+                    if camada == "entrada" {
+                        root.aporte(mov-valor.texto, mov-desc.texto);
+                    } else {
+                        root.sangria(mov-valor.texto, mov-desc.texto);
+                    }
+                }
+            }
+            mov-desc := NxInput {
+                rotulo: camada == "entrada" ? "DESCRIÇÃO" : "MOTIVO";
+                aceito => {
+                    if camada == "entrada" {
+                        root.aporte(mov-valor.texto, mov-desc.texto);
+                    } else {
+                        root.sangria(mov-valor.texto, mov-desc.texto);
+                    }
+                }
+            }
+            Text {
+                height: 18px;
+                text: root.erro;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                font-weight: 600;
+                color: Nx.danger;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                AcaoTecla {
+                    tecla: "ESC";
+                    rotulo: "CANCELAR";
+                    horizontal-stretch: 1;
+                    clicou => { root.tecla("ESC"); }
+                }
+                AcaoTecla {
+                    tecla: "ENTER";
+                    rotulo: "CONFIRMAR";
+                    primario: true;
+                    height: 44px;
+                    horizontal-stretch: 1;
+                    clicou => {
+                        if camada == "entrada" {
+                            root.aporte(mov-valor.texto, mov-desc.texto);
+                        } else {
+                            root.sangria(mov-valor.texto, mov-desc.texto);
+                        }
+                    }
+                }
+            }
+        }
+        Timer {
+            interval: 60ms;
+            triggered => { mov-valor.focar(); self.running = false; }
+        }
+    }
+
+    // ------------------------- alterar data da venda ------------------------
+    if camada == "data" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: data-col.preferred-height + 48px;
+        data-col := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 12px;
+            Text {
+                text: "ALTERAR DATA DA VENDA";
+                font-family: Nx.f-head;
+                font-size: 16px;
+                font-weight: 700;
+                color: Nx.lavanda;
+            }
+            data-campo := NxInput {
+                rotulo: "DATA DA VENDA (dd/mm/aaaa)";
+                texto: root.data_vigente;
+                aceito => { root.alterar_data(data-campo.texto); }
+            }
+            Text {
+                height: 18px;
+                text: root.erro;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                font-weight: 600;
+                color: Nx.danger;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                AcaoTecla {
+                    tecla: "ESC";
+                    rotulo: "CANCELAR";
+                    horizontal-stretch: 1;
+                    clicou => { root.tecla("ESC"); }
+                }
+                AcaoTecla {
+                    tecla: "ENTER";
+                    rotulo: "CONFIRMAR";
+                    primario: true;
+                    height: 44px;
+                    horizontal-stretch: 1;
+                    clicou => { root.alterar_data(data-campo.texto); }
+                }
+            }
+        }
+        Timer {
+            interval: 60ms;
+            triggered => { data-campo.focar-selecionando(); self.running = false; }
+        }
+    }
+
+    // ------------------------------ 2ª via ---------------------------------
+    if camada == "segunda-via" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(520px, parent.width - 64px);
+        height: min(560px, parent.height - 64px);
+        sv-fs := FocusScope {
+            width: 100%;
+            height: 100%;
+            key-pressed(e) => {
+                // F3 pesquisa com o texto do campo, F4/F5 são da sessão;
+                // ENTER reimprime com cupom na tela, pesquisa sem cupom
+                if e.text == Key.F3 {
+                    root.sv_pesquisar(sv-numero.texto);
+                    return accept;
+                }
+                if e.text == Key.Return {
+                    if root.sv_tem_cupom {
+                        root.sv_reimprimir();
+                    } else {
+                        root.sv_pesquisar(sv-numero.texto);
+                    }
+                    return accept;
+                }
+                if e.text == Key.F5 {
+                    // limpa o campo aqui e deixa a tecla seguir para a
+                    // sessão limpar o cupom e a mensagem
+                    sv-numero.texto = "";
+                    return reject;
+                }
+                reject
+            }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "2ª VIA DE VENDAS";
+                    font-family: Nx.f-head;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Nx.lavanda;
+                }
+                sv-numero := NxInput {
+                    rotulo: "Nº DA VENDA";
+                    compacto: true;
+                    aceito => {
+                        if root.sv_tem_cupom {
+                            root.sv_reimprimir();
+                        } else {
+                            root.sv_pesquisar(self.texto);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 24px;
+                    KeyCap { k: "F3"; }
+                    Text { text: "pesquisar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    KeyCap { k: "F4"; }
+                    Text { text: "última venda"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    KeyCap { k: "F5"; }
+                    Text { text: "limpar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    KeyCap { k: "ENTER"; }
+                    Text { text: "reimprimir"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                    KeyCap { k: "ESC"; }
+                    Text { text: "sair"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
+                }
+                Text {
+                    height: 18px;
+                    text: root.sv_msg;
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Nx.warn;
+                    overflow: elide;
+                }
+                Poco {
+                    vertical-stretch: 1;
+                    clip: true;
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: sv-cupom.preferred-width + 28px;
+                        content-height: sv-cupom.preferred-height + 28px;
+                        sv-cupom := Text {
+                            x: 14px;
+                            y: 14px;
+                            text: root.sv_txt;
+                            font-family: Nx.f-mono;
+                            font-size: 12px;
+                            color: Nx.fg;
+                            wrap: no-wrap;
+                        }
+                    }
+                    if root.sv_txt == "" : Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "informe o número da venda";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        Timer {
+            interval: 60ms;
+            triggered => { sv-numero.focar(); self.running = false; }
+        }
+    }
+
+    // ---------------------------- calculadora -------------------------------
+    if camada == "calculadora" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 320px;
+        height: calc-col.preferred-height + 48px;
+        calc-col := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 10px;
+            Text {
+                text: "CALCULADORA";
+                font-family: Nx.f-head;
+                font-size: 16px;
+                font-weight: 700;
+                color: Nx.lavanda;
+            }
+            Poco {
+                height: 64px;
+                VerticalLayout {
+                    padding: 8px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 2px;
+                    Text {
+                        height: 14px;
+                        text: root.calc_conta;
+                        font-family: Nx.f-mono;
+                        font-size: 11px;
+                        color: Nx.fg-muted;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    Text {
+                        vertical-stretch: 1;
+                        text: root.calc_visor;
+                        font-family: Nx.f-mono;
+                        font-size: 26px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            // teclas clicáveis — mesmo caminho do teclado (tecla(string))
+            for linha in [
+                ["7", "8", "9", "/"],
+                ["4", "5", "6", "*"],
+                ["1", "2", "3", "-"],
+                ["0", ",", "ENTER", "+"],
+            ] : HorizontalLayout {
+                spacing: 8px;
+                for tc in linha : Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Nx.line;
+                    background: ctoque.pressed ? Nx.muted : (ctoque.has-hover ? Nx.card : Nx.poco);
+                    ctoque := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.tecla(tc); }
+                    }
+                    Text {
+                        text: tc == "ENTER" ? "=" : tc;
+                        font-family: Nx.f-mono;
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                height: 20px;
+                KeyCap { k: "DEL"; }
+                Text { text: "limpa"; font-family: Nx.f-body; font-size: 11px; color: Nx.fg-muted; vertical-alignment: center; }
+                KeyCap { k: "ESC"; }
+                Text { text: "fecha"; font-family: Nx.f-body; font-size: 11px; color: Nx.fg-muted; vertical-alignment: center; }
+            }
+        }
+    }
+
+    // ---------------------------- instruções --------------------------------
+    if camada == "instrucoes" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(720px, parent.width - 64px);
+        height: min(600px, parent.height - 48px);
+        VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 16px;
+                Text {
+                    text: "INSTRUÇÕES DO PDV";
+                    font-family: Nx.f-head;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Nx.lavanda;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KeyCap { k: "↑↓"; }
+                    Text {
+                        text: "rola";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    KeyCap { k: "ESC"; }
+                    Text {
+                        text: "fecha";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            ins-fs := FocusScope {
+                vertical-stretch: 1;
+                init => {
+                    self.focus();
+                }
+                key-pressed(e) => {
+                    // rolagem por teclado; o resto (ESC inclusive) segue
+                    // subindo para a sessão
+                    if e.text == Key.DownArrow {
+                        fl.content-y = max(fl.content-y - 40px, min(0px, fl.height - fl.content-height));
+                        return accept;
+                    }
+                    if e.text == Key.UpArrow {
+                        fl.content-y = min(fl.content-y + 40px, 0px);
+                        return accept;
+                    }
+                    if e.text == Key.PageDown {
+                        fl.content-y = max(fl.content-y - fl.height, min(0px, fl.height - fl.content-height));
+                        return accept;
+                    }
+                    if e.text == Key.PageUp {
+                        fl.content-y = min(fl.content-y + fl.height, 0px);
+                        return accept;
+                    }
+                    if e.text == Key.Home {
+                        fl.content-y = 0px;
+                        return accept;
+                    }
+                    if e.text == Key.End {
+                        fl.content-y = min(0px, fl.height - fl.content-height);
+                        return accept;
+                    }
+                    reject
+                }
+                Poco {
+                    width: 100%;
+                    height: 100%;
+                    clip: true;
+                    fl := Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: ins-txt.preferred-width + 28px;
+                        content-height: ins-txt.preferred-height + 28px;
+                        ins-txt := Text {
+                            x: 14px;
+                            y: 14px;
+                            text: root.instrucoes;
+                            font-family: Nx.f-mono;
+                            font-size: 12px;
+                            color: Nx.fg;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --------------- autorização de gerente (por cima de tudo) --------------
+    if exige_autorizacao : DialogoAutorizacao {
+        motivo: root.autorizacao_motivo;
+        erro: root.erro;
+        autorizar(login, senha) => { root.autorizar(login, senha); }
+    }
+}

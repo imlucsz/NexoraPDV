@@ -1,0 +1,307 @@
+// ============================================================================
+// NEXORA PDV — tela de sessão (slice 03): login e primeiro acesso.
+// Composição (VISUAL-DIRECTION.md §4): à esquerda o palco da marca, à
+// direita o cartão de acesso em plinto. Teclado primeiro: ENTER avança
+// e entra; ESC limpa. É aqui que mora o orçamento de encanto — entrada
+// do palco e uma volta da marca, uma vez só (MOTION-SYSTEM.md §1).
+//
+// A tela NÃO decide regra de negócio: validação e autenticação acontecem
+// no serviço; aqui só se ecoa `erro_txt` e se repassa o digitado.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, KeyCap, Rotulo, Dica, NxInput, AcaoTecla, MarcaVoxel } from "components.slint";
+
+export component LoginScreen inherits Rectangle {
+    in property <bool>   primeiro_acesso;
+    in property <string> erro_txt;
+    in property <string> estacao_txt;
+    callback entrar(string, string);               // login, pin
+    callback criar(string, string, string, string); // nome, login, pin, confirmação
+
+    background: Nx.bg;
+
+    // entrada do palco/cartão: uma vez ao aparecer (otimizado nasce pronto)
+    private property <bool> entrou: !Fx.aprimorado;
+
+    // alturas do cartão — coluna: título(28) + linha(36) + campos(n×68)
+    // + erro(18) + botão(56) + padding 2×28 + espaçamentos (n+1)×14.
+    // Janela baixa (< 680px): padding 20, espaçamento 10, campos de 60 —
+    // o conjunto cartão+estação tem que sobrar 24px livres em cima e
+    // embaixo até 641px de altura de cliente.
+    private property <bool> baixo: root.height < 680px;
+    private property <length> campo-h: baixo ? 60px : 68px;
+    private property <length> cartao-h: primeiro_acesso
+        ? (baixo ? 488px : 564px)
+        : (baixo ? 368px : 428px);
+    private property <length> palco-w: root.width * 0.54;
+    private property <length> corpo-h: root.height - 32px;
+
+    // ao aparecer: virada da entrada + foco no primeiro campo (mesmo
+    // padrão de Timer do pdv.slint — foco exige um frame de visibilidade)
+    inicio := Timer {
+        interval: 60ms;
+        triggered => {
+            entrou = true;
+            if root.primeiro_acesso { f-nome.focar(); } else { f-login.focar(); }
+            inicio.running = false;
+        }
+    }
+
+    // confirma o formulário e prepara a próxima tentativa: limpa só os
+    // campos de PIN e foca o primeiro deles (o login digitado fica —
+    // errar o PIN não deve obrigar a redigitar tudo)
+    function confirmar() {
+        if root.primeiro_acesso {
+            root.criar(f-nome.texto, f-login.texto, f-pin.texto, f-confirma.texto);
+        } else {
+            root.entrar(f-login.texto, f-pin.texto);
+        }
+        f-pin.texto = "";
+        f-confirma.texto = "";
+        f-pin.focar();
+    }
+
+    function limpar() {
+        f-nome.texto = "";
+        f-login.texto = "";
+        f-pin.texto = "";
+        f-confirma.texto = "";
+        if root.primeiro_acesso { f-nome.focar(); } else { f-login.focar(); }
+    }
+
+    // FocusScope raiz: engole TODA tecla que os campos não consumirem —
+    // nada vaza para o PDV atrás da tela de sessão.
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                limpar();
+            }
+            accept
+        }
+
+        // ------------------------- palco da marca (esquerda, 54%) -------
+        palco-corpo := Rectangle {
+            x: 0;
+            y: entrou ? 0px : 12px;
+            width: root.palco-w;
+            height: root.corpo-h;
+            opacity: entrou ? 1 : 0;
+            animate y, opacity {
+                duration: Fx.palco;
+                easing: cubic-bezier(0.23, 1, 0.32, 1);
+            }
+
+            // halo violeta atrás da marca — a luz que o voxel derrama
+            Rectangle {
+                width: 640px;
+                height: 640px;
+                x: col.x + (col.width - self.width) / 2;
+                y: col.y + palco-marca.y + (marca.height - self.height) / 2;
+                background: @radial-gradient(circle, #7b5cff33 0%, #7b5cff00 68%);
+            }
+
+            col := VerticalLayout {
+                width: 100%;
+                height: 100%;
+                alignment: center;
+                spacing: 18px;
+
+                // invólucro esticado pelo layout; a marca é centralizada
+                // à mão dentro dele — num VerticalLayout o filho direto
+                // nasceria encostado em x=0, fora do eixo do palco
+                palco-marca := Rectangle {
+                    height: marca.height;
+                    marca := MarcaVoxel {
+                        x: (parent.width - self.width) / 2;
+                        animar: true;
+                        escala: root.height >= 900px ? 3 : 2;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text {
+                        text: "NEXORA";
+                        font-family: Nx.f-head;
+                        font-size: 44px;
+                        font-weight: 700;
+                        letter-spacing: 2px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "PDV";
+                        font-family: Nx.f-head;
+                        font-size: 44px;
+                        font-weight: 500;
+                        letter-spacing: 2px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: "Frente de caixa";
+                    font-family: Nx.f-body;
+                    font-size: 15px;
+                    color: Nx.fg-muted;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // ------------------------- cartão de acesso (direita) -----------
+        cartao-corpo := Rectangle {
+            x: root.palco-w;
+            y: 0;
+            width: root.width - root.palco-w;
+            height: root.corpo-h;
+            opacity: entrou ? 1 : 0;
+            animate opacity {
+                duration: Fx.palco;
+                easing: cubic-bezier(0.23, 1, 0.32, 1);
+            }
+
+            cartao := Plinto {
+                elevado: true;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height - 26px) / 2 + (entrou ? 0px : 12px);
+                width: 420px;
+                height: root.cartao-h;
+                animate y {
+                    duration: Fx.palco;
+                    easing: cubic-bezier(0.23, 1, 0.32, 1);
+                }
+
+                VerticalLayout {
+                    padding: root.baixo ? 20px : 28px;
+                    spacing: root.baixo ? 10px : 14px;
+
+                    Text {
+                        height: 28px;
+                        text: root.primeiro_acesso ? "Primeiro acesso" : "Entrar";
+                        font-family: Nx.f-head;
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        height: 36px;
+                        text: root.primeiro_acesso
+                            ? "Nenhum usuário cadastrado. Crie a conta de administrador desta loja."
+                            : "Identifique-se para abrir o caixa.";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                        wrap: word-wrap;
+                    }
+
+                    // campos de primeiro acesso ficam invisíveis no modo
+                    // login — layout do Slint ignora elemento invisível
+                    f-nome := NxInput {
+                        height: root.primeiro_acesso ? root.campo-h : 0px;
+                        visible: root.primeiro_acesso;
+                        rotulo: "NOME";
+                        placeholder: "Como você aparece no recibo";
+                        aceito => { f-login.focar(); }
+                    }
+                    f-login := NxInput {
+                        rotulo: "LOGIN";
+                        baixo: root.baixo;
+                        aceito => { f-pin.focar(); }
+                    }
+                    f-pin := NxInput {
+                        rotulo: "SENHA";
+                        senha: true;
+                        baixo: root.baixo;
+                        aceito => {
+                            if root.primeiro_acesso { f-confirma.focar(); }
+                            else { confirmar(); }
+                        }
+                    }
+                    f-confirma := NxInput {
+                        height: root.primeiro_acesso ? root.campo-h : 0px;
+                        visible: root.primeiro_acesso;
+                        rotulo: "CONFIRMAR SENHA";
+                        senha: true;
+                        aceito => { confirmar(); }
+                    }
+
+                    // linha de erro com altura fixa — não empurra o botão
+                    Text {
+                        height: 18px;
+                        text: root.erro_txt;
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Nx.danger;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: root.primeiro_acesso ? "CRIAR ADMINISTRADOR" : "ENTRAR";
+                        primario: true;
+                        horizontal-stretch: 1;
+                        clicou => { confirmar(); }
+                    }
+                }
+            }
+
+            Text {
+                x: cartao.x;
+                y: cartao.y + cartao.height + 8px;
+                width: cartao.width;
+                height: 18px;
+                text: root.estacao_txt;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                color: Nx.fg-muted;
+                horizontal-alignment: center;
+            }
+        }
+
+        // ------------------------- rodapé de atalhos (32px) -------------
+        Rectangle {
+            x: 0;
+            y: parent.height - 32px;
+            width: 100%;
+            height: 32px;
+            background: Nx.card;
+            Rectangle {
+                y: 0;
+                width: 100%;
+                height: 1px;
+                background: Nx.line;
+            }
+            HorizontalLayout {
+                alignment: start;
+                padding-left: 20px;
+                spacing: 18px;
+                for d in [
+                    { k: "ENTER", d: "avança / confirma" },
+                    { k: "ESC",   d: "limpa" },
+                ] : HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        KeyCap { k: d.k; }
+                    }
+                    Text {
+                        text: d.d;
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

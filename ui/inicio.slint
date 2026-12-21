@@ -1,0 +1,1004 @@
+// ============================================================================
+// NEXORA PDV — tela inicial de módulos (slice 03, parte C; slice 04: barra
+// de menus completa + ícones + diálogos Sobre/Alterar senha).
+// Módulo por tecla de função e menu superior, com as peças
+// Plinto/Voxel/Poço. Funções ainda não implementadas aparecem marcadas
+// "EM BREVE"/esmaecidas e, acionadas, geram o aviso honesto — nunca tela
+// falsa.
+// ============================================================================
+
+import { Nx, Fx } from "theme.slint";
+import { Plinto, Poco, KeyCap, Rotulo, NxInput, AcaoTecla, MarcaVoxel, ModuloTecla } from "components.slint";
+// structs do catálogo de menus (slice 04). O Slint não
+// permite import circular (app.slint já importa este arquivo), então os
+// structs nascem AQUI e app.slint os reexporta — o contrato público
+// continua sendo app.slint.
+export struct MenuFolha { id: string, rotulo: string, atalho: string, disponivel: bool }
+export struct MenuItem  { id: string, rotulo: string, atalho: string, disponivel: bool, filhos: [MenuFolha] }
+export struct MenuRaiz  { id: string, titulo: string, itens: [MenuItem] }
+
+export struct ModuloInicio {
+    id:         string,
+    tecla:      string,
+    nome:       string,
+    detalhe:    string,
+    disponivel: bool,
+}
+
+// Linha de item de menu — rótulo à esquerda, atalho ou "›" à direita.
+// Usada no painel principal e no submenu (mesma construção).
+component LinhaMenu inherits Rectangle {
+    in property <string>  rotulo;
+    in property <string>  atalho;
+    in property <bool>    disponivel;
+    in property <bool>    tem-filhos;
+    in property <bool>    sob-cursor;
+    callback clicou;
+    callback pairou;
+
+    height: 30px;
+    border-radius: 6px;
+    background: sob-cursor ? #7b5cff2b : #00000000;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 16px;
+        Text {
+            text: root.rotulo;
+            font-family: Nx.f-body;
+            font-size: 13px;
+            color: (root.disponivel || root.tem-filhos) ? Nx.fg : Nx.fg-muted;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.tem-filhos : Text {
+            text: "›";
+            font-family: Nx.f-body;
+            font-size: 15px;
+            color: Nx.fg-muted;
+            vertical-alignment: center;
+        }
+        if !root.tem-filhos && root.atalho != "" : Text {
+            text: root.atalho;
+            font-family: Nx.f-mono;
+            font-size: 11px;
+            color: Nx.fg-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    toque := TouchArea {
+        clicked => { root.clicou(); }
+        moved => { root.pairou(); }
+    }
+}
+
+export component InicioScreen inherits Rectangle {
+    in property <[ModuloInicio]> modulos;
+    in property <[MenuRaiz]> menus;
+    in property <string> operador_txt;
+    in property <string> vendas_txt: "—";
+    in property <string> total_txt: "—";
+    in property <string> data_txt;
+    in property <string> aviso_txt;
+    in property <string> caixa_txt: "—";   // slice 05: "Aberto · turno n" | "Fechado"
+    // ---- slice 04: diálogos ----
+    in property <string> sessao_dialogo;  // "" | "sobre" | "alterar-senha"
+    in property <string> dialogo_erro;
+    in property <string> sobre_versao;
+    in property <string> sobre_operador;
+    in property <string> sobre_banco;
+    // slice 06: confirmação "Sair do NEXORA?" — estado do Rust; ENTER
+    // sai de vez (audit + fecha o programa), ESC fica
+    in property <bool> confirma_sair;
+    callback abrir_modulo(string);
+    callback trocar_operador();
+    callback acionar_menu(string);
+    callback fechar_dialogo();
+    callback alterar_senha(string, string, string);
+    // teclas traduzidas para o Rust (slice 06) — F1–F7
+    // módulos e ESC sair; F11 continua local (abre o menu superior)
+    callback tecla(string);
+
+    background: Nx.bg;
+
+    // seleção da grade: ordem de leitura (linha a linha), 3 colunas —
+    // ←→ andam ±1, ↑↓ andam ±3, sempre dentro dos limites do catálogo
+    private property <int> sel: 0;
+
+    // ---- estado da barra de menus (slice 04) ----
+    private property <int> menu-aberto: -1;  // índice do menu aberto; -1 = fechado
+    private property <int> cursor-menu: 0;   // item sob o cursor no painel
+    private property <bool> em-sub: false;   // cursor está dentro do submenu
+    private property <int> cursor-sub: 0;
+
+    // altura das teclas: cresce com a janela até o teto de 176px — o
+    // que sobrar divide igual em cima e embaixo (bloco centralizado).
+    // A barra de menus ocupa 30px reais: a grade desce junto.
+    private property <length> corpo-h: root.height - 48px - 30px - 32px;
+    private property <length> grade-area-h: corpo-h - 48px; // padding vertical do corpo
+    private property <length> tecla-h: max(84px, min(176px, (grade-area-h - 24px - 28px) / 3));
+
+    function mover(delta: int) {
+        sel = max(0, min(modulos.length - 1, sel + delta));
+    }
+
+    function abrir-menu(i: int) {
+        menu-aberto = i;
+        cursor-menu = 0;
+        em-sub = false;
+        cursor-sub = 0;
+    }
+
+    function fechar-menu() {
+        menu-aberto = -1;
+        em-sub = false;
+    }
+
+    // itens do menu aberto — atalho de leitura usado pela navegação
+    function n-itens() -> int {
+        menu-aberto >= 0 && menu-aberto < menus.length ? menus[menu-aberto].itens.length : 0
+    }
+
+    function n-filhos() -> int {
+        if menu-aberto >= 0 && cursor-menu >= 0 && cursor-menu < n-itens() {
+            return menus[menu-aberto].itens[cursor-menu].filhos.length;
+        }
+        0
+    }
+
+    // teclas com menu aberto — mesma lógica usada pelo FocusScope raiz
+    // — com o menu aberto as teclas chegam todas aqui (sem PopupWindow:
+    // nada rouba o foco do raiz). Retorna true sempre: com
+    // menu aberto nenhuma tecla vaza para a grade.
+    function tecla-menu(event: KeyEvent) -> bool {
+        if event.text == Key.F11 { fechar-menu(); }
+        else if event.text == Key.Escape {
+            if em-sub { em-sub = false; }
+            else { fechar-menu(); }
+        }
+        else if event.text == Key.LeftArrow {
+            if em-sub { em-sub = false; }
+            else { abrir-menu(mod(menu-aberto + menus.length - 1, menus.length)); }
+        }
+        else if event.text == Key.RightArrow {
+            if !em-sub && n-filhos() > 0 && cursor-menu >= 0 {
+                em-sub = true;
+                cursor-sub = 0;
+            } else if !em-sub {
+                abrir-menu(mod(menu-aberto + 1, menus.length));
+            }
+        }
+        else if event.text == Key.UpArrow {
+            if em-sub {
+                if n-filhos() > 0 { cursor-sub = mod(cursor-sub + n-filhos() - 1, n-filhos()); }
+            } else if n-itens() > 0 {
+                cursor-menu = mod(cursor-menu + n-itens() - 1, n-itens());
+            }
+        }
+        else if event.text == Key.DownArrow {
+            if em-sub {
+                if n-filhos() > 0 { cursor-sub = mod(cursor-sub + 1, n-filhos()); }
+            } else if n-itens() > 0 {
+                cursor-menu = mod(cursor-menu + 1, n-itens());
+            }
+        }
+        else if event.text == Key.Return { confirmar-menu(); }
+        true
+    }
+
+    // ENTER do teclado: folha aciona de verdade; pai entra no submenu
+    function confirmar-menu() {
+        if menu-aberto < 0 { return; }
+        if em-sub {
+            if cursor-sub >= 0 && cursor-sub < n-filhos() {
+                root.acionar_menu(menus[menu-aberto].itens[cursor-menu].filhos[cursor-sub].id);
+                fechar-menu();
+            }
+        } else if cursor-menu >= 0 && cursor-menu < n-itens() {
+            if menus[menu-aberto].itens[cursor-menu].filhos.length > 0 {
+                em-sub = true;
+                cursor-sub = 0;
+            } else {
+                root.acionar_menu(menus[menu-aberto].itens[cursor-menu].id);
+                fechar-menu();
+            }
+        }
+    }
+
+    // fechado o diálogo, o foco volta ao FocusScope raiz — sem isto ele
+    // morre com o campo destruído do diálogo e o teclado inteiro para
+    // (o defeito de foco invisível do slice 05, agora pela via do mouse)
+    changed sessao_dialogo => {
+        if sessao_dialogo == "" {
+            fs.focus();
+        }
+    }
+
+    // ao aparecer: o FocusScope raiz toma o foco (mesmo padrão de Timer
+    // do login/pdv — foco exige um frame de visibilidade)
+    inicio := Timer {
+        interval: 60ms;
+        triggered => {
+            fs.focus();
+            inicio.running = false;
+        }
+    }
+
+    // FocusScope raiz: toda a navegação da tela é teclado — e nada vaza
+    // para as outras telas atrás desta.
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        // ESC capturado ANTES do campo com foco: o TextInput o consome
+        // e ele nunca chegaria ao key-pressed — sem isto o ESC não
+        // fecha o diálogo Alterar senha (mesmo padrão da tela Caixa)
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && sessao_dialogo == "alterar-senha" {
+                root.fechar_dialogo();
+                return accept;
+            }
+            if event.text == Key.Escape && confirma_sair {
+                root.tecla("ESC");
+                return accept;
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            // ---- diálogos modais primeiro: capturam tudo ----
+            if sessao_dialogo == "sobre" {
+                if event.text == Key.Escape || event.text == Key.Return {
+                    root.fechar_dialogo();
+                }
+                return accept;
+            }
+            if sessao_dialogo == "alterar-senha" {
+                if event.text == Key.Escape { root.fechar_dialogo(); }
+                // ENTER é dos campos (NxInput.aceito); o resto não passa
+                return accept;
+            }
+
+            // ---- "Sair do NEXORA?" aberto: só ENTER/ESC, ambos do Rust ----
+            if confirma_sair {
+                if event.text == Key.Return { root.tecla("ENTER"); }
+                else if event.text == Key.Escape { root.tecla("ESC"); }
+                return accept;
+            }
+
+            // ---- barra de menus aberta: captura tudo ----
+            if menu-aberto >= 0 {
+                tecla-menu(event);
+                return accept;
+            }
+
+            // ---- tela base: F11 abre o primeiro menu (local — o painel
+            // é da tela); F1–F7 e ESC viram tecla() no Rust, que decide
+            // pela tabela única (slice 06). Relatórios e
+            // Configurações não têm mais tecla; F12 saiu da tela.
+            if event.text == Key.F11 { abrir-menu(0); }
+            else if event.text == Key.F1 { root.tecla("F1"); }
+            else if event.text == Key.F2 { root.tecla("F2"); }
+            else if event.text == Key.F3 { root.tecla("F3"); }
+            else if event.text == Key.F4 { root.tecla("F4"); }
+            else if event.text == Key.F5 { root.tecla("F5"); }
+            else if event.text == Key.F6 { root.tecla("F6"); }
+            else if event.text == Key.F7 { root.tecla("F7"); }
+            else if event.text == Key.LeftArrow { mover(-1); }
+            else if event.text == Key.RightArrow { mover(1); }
+            else if event.text == Key.UpArrow { mover(-3); }
+            else if event.text == Key.DownArrow { mover(3); }
+            else if event.text == Key.Return {
+                if sel >= 0 && sel < modulos.length {
+                    root.abrir_modulo(modulos[sel].id);
+                }
+            }
+            else if event.text == Key.Escape { root.tecla("ESC"); }
+            accept
+        }
+
+        VerticalLayout {
+            // ----- cabeçalho (48px) — mesma estrutura do PDV -----
+            Plinto {
+                raio: 0px;
+                height: 48px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: 100%;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 0px;
+                    Text {
+                        text: "NEXORA";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 6px; }
+                    Text {
+                        text: "PDV";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 500;
+                        letter-spacing: 0.6px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    Rectangle {
+                        width: 1px;
+                        Rectangle {
+                            y: 14px;
+                            width: 1px;
+                            height: parent.height - 28px;
+                            background: Nx.border;
+                        }
+                    }
+                    Rectangle { width: 16px; }
+                    Text {
+                        text: "Início";
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: operador_txt;
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    // slice 06: F12 saiu — a troca de operador fica no
+                    // menu Usuários → Trocar de Usuário
+                }
+            }
+
+            // ----- barra de menus (30px) — slice 04: o catálogo
+            // completo de funções do NEXORA, na ordem de src/app/inicio.rs -----
+            // slice 06: sem PopupWindow — com menu aberto a barra inteira
+            // sobe em z por cima do corpo; dentro dela a área de clique
+            // de tela cheia fica por baixo dos títulos e dos painéis
+            Rectangle {
+                height: 30px;
+                background: Nx.card;
+                z: root.menu-aberto >= 0 ? 10 : 0;
+                // área transparente de tela cheia por baixo dos títulos e
+                // dos painéis de menu (mesmo truque do NxSelect): clique
+                // fora fecha o menu E consome o clique — o que está por
+                // baixo (cartões, campos) nunca recebe esse clique
+                if root.menu-aberto >= 0 && sessao_dialogo == "" : TouchArea {
+                    x: -parent.absolute-position.x;
+                    y: -parent.absolute-position.y;
+                    width: 4000px;
+                    height: 4000px;
+                    clicked => { root.fechar-menu(); }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: 100%;
+                    height: 1px;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    spacing: 0px;
+                    for m[mi] in menus : titulo := Rectangle {
+                        width: titulo-txt.preferred-width + 20px;
+                        // título aberto/selecionado ganha fundo muted
+                        Rectangle {
+                            x: 2px;
+                            width: parent.width - 4px;
+                            height: parent.height - 8px;
+                            y: 4px;
+                            border-radius: 6px;
+                            background: root.menu-aberto == mi ? Nx.muted : (titulo-toque.has-hover ? Nx.muted : #00000000);
+                        }
+                        titulo-txt := Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: 100%;
+                            text: m.titulo;
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: Nx.fg;
+                            vertical-alignment: center;
+                        }
+
+                        titulo-toque := TouchArea {
+                            clicked => {
+                                if root.menu-aberto == mi { root.fechar-menu(); }
+                                else { root.abrir-menu(mi); }
+                            }
+                            // com um menu aberto, passar o mouse por outro
+                            // título troca o menu — has-hover em vez de
+                            // moved: a troca é reativa ao estado de pairar,
+                            // não a um evento de movimento solto
+                            changed has-hover => {
+                                if self.has-hover && root.menu-aberto >= 0 && root.menu-aberto != mi {
+                                    root.abrir-menu(mi);
+                                }
+                            }
+                        }
+
+                        // painel do menu — elemento comum filho do
+                        // título (slice 06: PopupWindow engolia os
+                        // cliques da janela inteira): nasce exatamente
+                        // embaixo do título, sem conta de posição; a
+                        // barra inteira já está acima da área de clique
+                        if root.menu-aberto == mi : Rectangle {
+                            y: parent.height + 2px;
+
+                            // largura do painel: maior rótulo + atalho +
+                            // 56px (mínimo 220px) — medida intrínseca do
+                            // layout de itens, sem adivinhar fonte
+                            private property <length> painel-w: max(220px, col-itens.preferred-width + 56px);
+                            private property <length> painel-h: col-itens.preferred-height + 12px;
+                            private property <bool> item-tem-filhos: root.menu-aberto == mi
+                                && root.cursor-menu >= 0 && root.cursor-menu < m.itens.length
+                                && m.itens[root.cursor-menu].filhos.length > 0;
+                            private property <length> sub-w: max(220px, col-sub.preferred-width + 56px);
+                            private property <length> sub-y: 6px + root.cursor-menu * 30px;
+                            private property <length> titulo-x: titulo.absolute-position.x;
+                            // virada do submenu: abre à direita encostado
+                            // no painel; se não couber na janela, à esquerda
+                            private property <bool> sub-esquerda: item-tem-filhos
+                                && titulo-x + painel-w + sub-w + 8px > root.width;
+                            // painel inteiro dentro da janela: nos menus
+                            // mais à direita o painel escorrega para a
+                            // esquerda (x negativo relativo ao título);
+                            // com submenu à esquerda, desliza mais sub-w
+                            // para o painel continuar sob o título
+                            private property <length> deslize: min(0px, root.width - titulo-x - painel-w - 8px);
+
+                            x: deslize - (sub-esquerda ? sub-w : 0px);
+                            width: painel-w + (item-tem-filhos ? sub-w : 0px);
+                            height: max(painel-h, item-tem-filhos ? sub-y + col-sub.preferred-height + 12px : 0px);
+
+                            // ---- painel principal ----
+                            painel := Plinto {
+                                elevado: true;
+                                x: sub-esquerda ? sub-w : 0px;
+                                y: 0px;
+                                width: painel-w;
+                                height: painel-h;
+
+                                col-itens := VerticalLayout {
+                                    x: 6px;
+                                    y: 6px;
+                                    width: parent.width - 12px;
+                                    spacing: 0px;
+                                    for item[ii] in m.itens : LinhaMenu {
+                                        rotulo: item.rotulo;
+                                        atalho: item.atalho;
+                                        disponivel: item.disponivel;
+                                        tem-filhos: item.filhos.length > 0;
+                                        sob-cursor: root.menu-aberto == mi && root.cursor-menu == ii;
+                                        pairou => {
+                                            if root.menu-aberto == mi {
+                                                root.cursor-menu = ii;
+                                                root.em-sub = false;
+                                            }
+                                        }
+                                        clicou => {
+                                            root.cursor-menu = ii;
+                                            if item.filhos.length > 0 {
+                                                root.em-sub = true;
+                                                root.cursor-sub = 0;
+                                            } else {
+                                                root.acionar_menu(item.id);
+                                                root.fechar-menu();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ---- submenu: encostado à direita do painel,
+                            // alinhado ao topo do item-pai; se não couber
+                            // na largura da janela, abre à esquerda ----
+                            Plinto {
+                                visible: item-tem-filhos;
+                                elevado: true;
+                                x: sub-esquerda ? 0px : painel-w;
+                                y: sub-y;
+                                width: sub-w;
+                                height: col-sub.preferred-height + 12px;
+
+                                col-sub := VerticalLayout {
+                                    x: 6px;
+                                    y: 6px;
+                                    width: parent.width - 12px;
+                                    spacing: 0px;
+                                    for filho[fi] in m.itens[root.cursor-menu].filhos : LinhaMenu {
+                                        rotulo: filho.rotulo;
+                                        atalho: filho.atalho;
+                                        disponivel: filho.disponivel;
+                                        tem-filhos: false;
+                                        sob-cursor: root.em-sub && root.cursor-sub == fi;
+                                        pairou => {
+                                            root.em-sub = true;
+                                            root.cursor-sub = fi;
+                                        }
+                                        clicou => {
+                                            root.acionar_menu(filho.id);
+                                            root.fechar-menu();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                    }
+                }
+            }
+
+            // ----- corpo: palco da marca + "HOJE" à esquerda, grade à direita
+            Rectangle {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    padding: 24px;
+                    spacing: 24px;
+
+                    // ------- coluna esquerda: 36% (mínimo 340px) -------
+                    col-esq := Rectangle {
+                        width: max(320px, parent.width * 0.30);
+
+                        VerticalLayout {
+                            width: 100%;
+                            height: 100%;
+                            alignment: center;
+                            spacing: 18px;
+
+                            // marca grande sobre o halo — mesmo eixo de
+                            // centralização exigido no login: invólucro
+                            // esticado + x explícito
+                            Rectangle {
+                                height: marca.height;
+                                Rectangle {
+                                    width: 440px;
+                                    height: 440px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (marca.height - self.height) / 2;
+                                    background: @radial-gradient(circle, #7b5cff33 0%, #7b5cff00 68%);
+                                }
+                                marca := MarcaVoxel {
+                                    x: (parent.width - self.width) / 2;
+                                    animar: true;
+                                    escala: 2;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 8px;
+                                Text {
+                                    text: "NEXORA";
+                                    font-family: Nx.f-head;
+                                    font-size: 28px;
+                                    font-weight: 700;
+                                    letter-spacing: 1.2px;
+                                    color: Nx.fg;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "PDV";
+                                    font-family: Nx.f-head;
+                                    font-size: 28px;
+                                    font-weight: 500;
+                                    letter-spacing: 1.2px;
+                                    color: Nx.violet-hi;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // cartão "HOJE" — números de verdade do dia
+                            // ou "—" quando não há o que mostrar; nunca
+                            // valor inventado
+                            // invólucro esticado centraliza o poço à mão
+                            // (filho direto de VerticalLayout nasce em x=0)
+                            Rectangle {
+                                height: 148px;
+                                Poco {
+                                    x: (parent.width - self.width) / 2;
+                                    width: min(420px, parent.width);
+                                    height: parent.height;
+                                    VerticalLayout {
+                                        padding-top: 14px;
+                                        padding-bottom: 14px;
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        spacing: 10px;
+                                        HorizontalLayout {
+                                            Rotulo { text: "HOJE"; }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text {
+                                                text: data_txt;
+                                                font-family: Nx.f-mono;
+                                                font-size: 12px;
+                                                color: Nx.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            Text {
+                                                text: "Caixa";
+                                                font-family: Nx.f-body;
+                                                font-size: 12px;
+                                                color: Nx.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text {
+                                                text: caixa_txt;
+                                                font-family: Nx.f-mono;
+                                                font-size: 13px;
+                                                font-weight: 500;
+                                                color: Nx.fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            Text {
+                                                text: "Vendas finalizadas";
+                                                font-family: Nx.f-body;
+                                                font-size: 12px;
+                                                color: Nx.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text {
+                                                text: vendas_txt;
+                                                font-family: Nx.f-mono;
+                                                font-size: 15px;
+                                                font-weight: 500;
+                                                color: Nx.fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            Text {
+                                                text: "Total vendido";
+                                                font-family: Nx.f-body;
+                                                font-size: 12px;
+                                                color: Nx.fg-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text {
+                                                text: total_txt;
+                                                font-family: Nx.f-mono;
+                                                font-size: 22px;
+                                                font-weight: 700;
+                                                color: Nx.fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ------- coluna direita: grade de módulos -------
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            width: 100%;
+                            height: 100%;
+                            alignment: center;
+                            spacing: 12px;
+
+                            for linha in [0, 1, 2] : HorizontalLayout {
+                                spacing: 12px;
+                                height: root.tecla-h;
+                                for coluna in [0, 1, 2] : ModuloTecla {
+                                    horizontal-stretch: 1;
+                                    private property <int> idx: linha * 3 + coluna;
+                                    visible: idx < modulos.length;
+                                    id: idx < modulos.length ? modulos[idx].id : "";
+                                    tecla: idx < modulos.length ? modulos[idx].tecla : "";
+                                    nome: idx < modulos.length ? modulos[idx].nome : "";
+                                    detalhe: idx < modulos.length ? modulos[idx].detalhe : "";
+                                    disponivel: idx < modulos.length ? modulos[idx].disponivel : false;
+                                    primario: idx < modulos.length ? modulos[idx].id == "vender" : false;
+                                    selecionado: root.sel == idx;
+                                    clicou => {
+                                        if idx < modulos.length {
+                                            root.sel = idx;
+                                            root.abrir_modulo(modulos[idx].id);
+                                        }
+                                    }
+                                }
+                            }
+
+                            // linha de aviso de altura fixa — o módulo
+                            // indisponível avisa AQUI, sem tela falsa
+                            Text {
+                                height: 20px;
+                                text: aviso_txt;
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Nx.violet-hi;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ----- rodapé de atalhos (32px) — igual ao do PDV -----
+            Rectangle {
+                height: 32px;
+                background: Nx.card;
+                Rectangle {
+                    y: 0;
+                    width: 100%;
+                    height: 1px;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-left: 20px;
+                    spacing: 18px;
+                    // só o que os cartões já não mostram: F2/F11 estão
+                    // nos cartões e o ESC é o sair — mesmo critério da
+                    // tabela única de atalhos (slice 06)
+                    for d in [
+                        { k: "←↑↓→", d: "seleciona" },
+                        { k: "ENTER", d: "abre" },
+                        { k: "F11",   d: "menus" },
+                        { k: "ESC",   d: "sair" },
+                    ] : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: d.k; }
+                        }
+                        Text {
+                            text: d.d;
+                            font-family: Nx.f-body;
+                            font-size: 12px;
+                            color: Nx.fg-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= diálogos modais da tela Inicio (slice 04) ======
+    // scrim escurecido que engole cliques — mesmo padrão do PDV
+    Rectangle {
+        visible: sessao_dialogo != "";
+        width: 100%;
+        height: 100%;
+        background: #000000;
+        opacity: sessao_dialogo != "" ? 0.55 : 0;
+        animate opacity { duration: Fx.modal; }
+        TouchArea {}
+    }
+
+    // ---- Sobre ----
+    if sessao_dialogo == "sobre" : Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: col-sobre.preferred-height + 48px;
+
+        col-sobre := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 14px;
+            Text {
+                text: "Sobre";
+                font-family: Nx.f-head;
+                font-size: 18px;
+                font-weight: 700;
+                color: Nx.fg;
+            }
+            HorizontalLayout {
+                alignment: center;
+                MarcaVoxel {
+                    escala: 1;
+                    animar: false;
+                }
+            }
+            for linha in [
+                { r: "Produto", v: "NEXORA PDV" },
+                { r: "Versão", v: sobre_versao },
+                { r: "Operador", v: sobre_operador },
+                { r: "Banco de dados", v: sobre_banco },
+            ] : HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    width: 110px;
+                    text: linha.r;
+                    font-family: Nx.f-body;
+                    font-size: 13px;
+                    color: Nx.fg-muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: linha.v;
+                    font-family: Nx.f-mono;
+                    font-size: 12px;
+                    color: Nx.fg;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            AcaoTecla {
+                tecla: "ESC";
+                rotulo: "FECHAR";
+                clicou => { root.fechar_dialogo(); }
+            }
+        }
+    }
+
+    // ---- Alterar senha ----
+    if sessao_dialogo == "alterar-senha" : FocusScope {
+    width: 100%;
+    height: 100%;
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            root.fechar_dialogo();
+            return accept;
+        }
+        reject
+    }
+    Plinto {
+        elevado: true;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: col-senha.preferred-height + 48px;
+
+        // foco inicial: um frame depois de aparecer, o primeiro campo
+        // recebe o foco (mesmo padrão do modal de autorização do PDV)
+        Timer {
+            interval: 60ms;
+            triggered => {
+                f-atual.focar();
+                self.running = false;
+            }
+        }
+
+        col-senha := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: self.preferred-height;
+            spacing: 14px;
+            Text {
+                text: "Alterar senha";
+                font-family: Nx.f-head;
+                font-size: 18px;
+                font-weight: 700;
+                color: Nx.fg;
+            }
+            f-atual := NxInput {
+                rotulo: "SENHA ATUAL";
+                senha: true;
+                aceito => { f-nova.focar(); }
+            }
+            f-nova := NxInput {
+                rotulo: "NOVA SENHA";
+                senha: true;
+                aceito => { f-confirma.focar(); }
+            }
+            f-confirma := NxInput {
+                rotulo: "CONFIRMAR NOVA SENHA";
+                senha: true;
+                aceito => {
+                    root.alterar_senha(f-atual.texto, f-nova.texto, f-confirma.texto);
+                    f-atual.texto = "";
+                    f-nova.texto = "";
+                    f-confirma.texto = "";
+                    // se o diálogo continuar aberto é porque houve erro —
+                    // o operador corrige a partir do primeiro campo
+                    if root.sessao_dialogo == "alterar-senha" { f-atual.focar(); }
+                }
+            }
+            Text {
+                height: 18px;
+                text: root.dialogo_erro;
+                font-family: Nx.f-body;
+                font-size: 12px;
+                font-weight: 600;
+                color: Nx.danger;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                AcaoTecla {
+                    tecla: "ESC";
+                    rotulo: "CANCELAR";
+                    horizontal-stretch: 1;
+                    clicou => { root.fechar_dialogo(); }
+                }
+                AcaoTecla {
+                    tecla: "ENTER";
+                    rotulo: "ALTERAR";
+                    primario: true;
+                    horizontal-stretch: 1;
+                    clicou => {
+                        root.alterar_senha(f-atual.texto, f-nova.texto, f-confirma.texto);
+                        f-atual.texto = "";
+                        f-nova.texto = "";
+                        f-confirma.texto = "";
+                        if root.sessao_dialogo == "alterar-senha" { f-atual.focar(); }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // ---- "Sair do NEXORA?" (slice 06) — ENTER sai de vez (o Rust grava
+    // o audit de logout e o main fecha o programa), ESC fica. Os botões
+    // despacham as mesmas teclas do teclado: a decisão é sempre do Rust.
+    if confirma_sair : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000a0;
+        TouchArea { }
+        Plinto {
+            elevado: true;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 380px;
+            height: 190px;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Text {
+                    text: "Sair do NEXORA?";
+                    font-family: Nx.f-head;
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    AcaoTecla {
+                        tecla: "ESC";
+                        rotulo: "NÃO";
+                        horizontal-stretch: 1;
+                        clicou => { root.tecla("ESC"); }
+                    }
+                    AcaoTecla {
+                        tecla: "ENTER";
+                        rotulo: "SIM";
+                        primario: true;
+                        height: 44px; // par com o botão secundário ao lado
+                        horizontal-stretch: 1;
+                        clicou => { root.tecla("ENTER"); }
+                    }
+                }
+            }
+        }
+    }
+}

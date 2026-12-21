@@ -1,0 +1,2396 @@
+// ============================================================================
+// NEXORA PDV — frente de caixa · "Modern Retail — Premium Desktop"
+// ----------------------------------------------------------------------------
+// Os nomes de structs, in-properties e callbacks abaixo SÃO o contrato com a
+// bridge Rust (src/main.rs) — não renomear.
+//
+// Regras de borda (ADR 0001):
+// - A UI não calcula total, troco nem valida estoque — só ecoa *_txt e erro_txt.
+// - Dinheiro e quantidade cruzam como string formatada pt-BR ("R$ 8,99", "2,5").
+// - `forma` de pagamento é int com mapeamento fixo:
+//     0=Dinheiro 1=CartaoCredito 2=CartaoDebito 3=Pix 4=Crediario 5=ValeTroco (mapeamento em src/app/ui_bridge.rs)
+//
+// Composição (design-system/nexora-pdv/pages/pdv.md):
+// - Duas superfícies, nenhum cartão: área de trabalho (bg) + moldura contínua
+//   (cabeçalho, trilho lateral, rodapé) em `card`.
+// - Trilho lê como um cupom: último item → pagamentos → total → pagar.
+// - Violeta só em ação primária, foco e seleção.
+// - JetBrains Mono só em números e códigos; rótulos em Inter.
+// ============================================================================
+
+// Fontes da marca embutidas no executável (OFL) — sem elas o Slint cai na
+// fonte do sistema e a identidade some. Ver ui/fonts/LICENCAS.md.
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/Inter-Bold.ttf";
+import "fonts/SpaceGrotesk-Medium.ttf";
+import "fonts/SpaceGrotesk-Bold.ttf";
+import "fonts/JetBrainsMono-Regular.ttf";
+import "fonts/JetBrainsMono-Medium.ttf";
+import "fonts/JetBrainsMono-Bold.ttf";
+
+// Tokens e peças compartilhadas (slice 03) — Nx/Fx em theme.slint;
+// KeyCap, Rotulo, Dica, NxInput, AcaoTecla, LinhaTotal, Plinto, Poco e
+// MarcaVoxel em components.slint.
+import { Nx, Fx } from "theme.slint";
+import { Plinto, Poco, KeyCap, Rotulo, Dica, NxInput, AcaoTecla, LinhaTotal, MarcaVoxel } from "components.slint";
+import { DialogoAutorizacao, DialogoEntrada } from "dialogos.slint";
+import { CamadaFuncoes } from "funcoes.slint";
+
+export struct PdvItemLinha {
+    item_id:   string,
+    descricao: string,
+    qtd_txt:   string,   // "2,5"
+    unit_txt:  string,   // "R$ 8,99"
+    total_txt: string,   // "R$ 17,98"
+    codigo:    string,   // código de barras — poço "ÚLTIMO ITEM"
+}
+
+// Linha cancelada da grade (slice 06 retrabalho, evidência
+// `pdv-item-cancelado.png`): depois dos itens ativos, esmaecida, não
+// selecionável, valor negativo — não conta no total nem nos contadores.
+export struct PdvCanceladoLinha {
+    descricao: string,
+    qtd_txt:   string,
+    total_txt: string,   // já vem negativo ("-R$ 8,99")
+}
+
+export struct PdvProdutoHit {
+    codigo:      string,
+    descricao:   string,
+    preco_txt:   string, // "R$ 8,99"
+    estoque_txt: string, // "48 un"
+}
+
+export struct PdvPagamento {
+    forma_txt: string, // "Dinheiro"
+    valor_txt: string, // "R$ 20,00"
+}
+
+// Par (tecla, rótulo) do rodapé — montado no Rust a partir da tabela
+// única de atalhos (slice 06)
+export struct DicaRodape {
+    tecla:  string,
+    rotulo: string,
+}
+
+// Linha de forma do pagamento misto (slice 06): tecla, nome e campo de
+// valor em mono à direita. Reservada (crediário/vale) vem esmaecida e
+// sem campo. O campo existe como parte da linha para o foco programático
+// ser endereçável de fora — ids dentro de `for` não são acessíveis.
+component LinhaMisto inherits Rectangle {
+    in property <string> k;
+    in property <string> n;
+    in property <bool>   ok: true;
+    in property <bool>   com_campo: true;
+    in property <bool>   cursor: false;
+    in-out property <string> texto <=> campo.texto;
+    out property <bool> tem-foco: campo.tem-foco;
+    callback clicou;
+    callback aceito;
+    callback editado(string);
+    public function focar-selecionando() { campo.focar-selecionando(); }
+    public function desfocar() { campo.desfocar(); }
+
+    height: 52px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: ok && cursor ? Nx.violet : #00000000;
+    background: mtoque.has-hover ? Nx.muted : #00000000;
+    mtoque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicou(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            KeyCap { k: root.k; }
+        }
+        Text {
+            text: root.n;
+            font-family: Nx.f-body;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.ok ? Nx.fg : Nx.fg-muted;
+            opacity: root.ok ? 1 : 0.55;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        // o campo existe sempre — ids dentro de `if` não são acessíveis;
+        // nas linhas reservadas ele só fica invisível (e sem foco, porque
+        // elemento invisível não aceita foco)
+        Rectangle {
+            width: 150px;
+            campo := NxInput {
+                                visible: root.com_campo;
+                                width: 100%;
+                                compacto: true;
+                                direita: true;
+                                placeholder: "0,00";
+                                aceito => { root.aceito(); }
+                                editado(t) => { root.editado(t); }
+                            }
+        }
+    }
+}
+
+// Linha da tabela de itens — densa, com linha fina em vez de caixa.
+component LinhaItem inherits Rectangle {
+    in property <PdvItemLinha> item;
+    in property <bool> alto; // telas altas (≥900px): linha e texto maiores
+    in property <int>  ordem;
+    in property <bool> selecionado;
+    callback clicou;
+
+    height: alto ? 46px : 40px;
+    border-radius: 6px;
+    background: selecionado ? #7b5cff2b
+              : toque.has-hover ? #ffffff08 : #00000000;
+    animate background { duration: Fx.estado; }
+
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicou(); }
+    }
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+        opacity: root.selecionado ? 0 : 1;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: root.ordem;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 28px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.descricao;
+            font-family: Nx.f-body;
+            font-size: root.alto ? 15px : 14px;
+            font-weight: 500;
+            color: Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.qtd_txt;
+            font-family: Nx.f-mono;
+            font-size: root.alto ? 14px : 13px;
+            color: Nx.fg;
+            width: 72px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.unit_txt;
+            font-family: Nx.f-mono;
+            font-size: root.alto ? 14px : 13px;
+            color: Nx.fg-muted;
+            width: 112px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.total_txt;
+            font-family: Nx.f-mono;
+            font-size: root.alto ? 15px : 14px;
+            font-weight: 700;
+            color: Nx.fg;
+            width: 120px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Linha de item cancelado — esmaecida e não selecionável: "CANCELADO"
+// no lugar do número, descrição riscada, quantidade e o valor negativo.
+// Sem contador nem seleção: é o retrato do evento, não um item.
+component LinhaCancelado inherits Rectangle {
+    in property <PdvCanceladoLinha> linha;
+    in property <bool> alto;
+
+    height: alto ? 40px : 34px;
+    Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Nx.line;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: "CANCELADO";
+            font-family: Nx.f-body;
+            font-size: 7px;
+            font-weight: 700;
+            color: Nx.danger;
+            // a coluna do número (28px) não cabe a palavra — a linha
+            // cancelada usa um pouco do respiro da descrição
+            width: 54px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+            clip: true;
+            HorizontalLayout {
+                alignment: start;
+                desc := Text {
+                    text: root.linha.descricao;
+                    font-family: Nx.f-body;
+                    font-size: root.alto ? 14px : 13px;
+                    font-weight: 500;
+                    color: Nx.fg-muted;
+                    vertical-alignment: center;
+                }
+            }
+            // riscado: a fonte não tem strikethrough — a linha é desenhada
+            // por cima do texto, na largura real do texto
+            Rectangle {
+                x: 0;
+                y: parent.height / 2;
+                width: desc.width;
+                height: 1px;
+                background: Nx.fg-muted;
+            }
+        }
+        Text {
+            text: root.linha.qtd_txt;
+            font-family: Nx.f-mono;
+            font-size: root.alto ? 14px : 13px;
+            color: Nx.fg-muted;
+            width: 72px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 112px; }
+        Text {
+            text: root.linha.total_txt;
+            font-family: Nx.f-mono;
+            font-size: root.alto ? 14px : 13px;
+            font-weight: 600;
+            color: Nx.danger;
+            width: 120px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Linha de sugestão de produto (dropdown da busca).
+component LinhaSugestao inherits Rectangle {
+    in property <PdvProdutoHit> hit;
+    in property <bool> ativo;
+    callback clicou;
+
+    height: 40px;
+    border-radius: 6px;
+    background: ativo ? #7b5cff33 : toque.has-hover ? #ffffff0a : #00000000;
+    animate background { duration: Fx.estado; }
+
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicou(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            text: root.hit.codigo;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 124px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.hit.descricao;
+            font-family: Nx.f-body;
+            font-size: 14px;
+            font-weight: 500;
+            color: Nx.fg;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.hit.estoque_txt;
+            font-family: Nx.f-mono;
+            font-size: 12px;
+            color: Nx.fg-muted;
+            width: 72px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.hit.preco_txt;
+            font-family: Nx.f-mono;
+            font-size: 13px;
+            font-weight: 700;
+            color: Nx.fg;
+            width: 96px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+
+
+// ============================================================================
+// Camadas da finalização (slice 06) — componentes próprios
+// porque ids dentro de `if` não são acessíveis de fora: o foco
+// programático (ui_cmd) precisa de funções públicas encapsuladas. As
+// três nascem com o painel e alternam `visible` — elemento invisível
+// não aceita foco, então o timer de foco espera um frame como sempre.
+// ============================================================================
+
+// Tipo de venda — sete linhas com tecla e nome; reservadas esmaecidas.
+component CamadaTipo inherits VerticalLayout {
+    in property <string> total_txt;
+    callback tecla(string);
+    spacing: 4px;
+    LinhaTotal {
+        rotulo: "TOTAL DA VENDA";
+        valor: total_txt;
+        cor: Nx.fg;
+        height: 30px;
+    }
+    Rectangle { height: 8px; }
+    for linha in [
+        { k: "F5",  n: "Venda à vista",   ok: true },
+        { k: "F6",  n: "Venda a prazo",   ok: false },
+        { k: "F7",  n: "Parcelamento",    ok: false },
+        { k: "F8",  n: "Pagamento misto", ok: true },
+        { k: "F9",  n: "Pré-venda",       ok: false },
+        { k: "F10", n: "Orçamento",       ok: false },
+        { k: "F11", n: "Nota de saída",   ok: false },
+    ] : Rectangle {
+        height: 40px;
+        border-radius: 8px;
+        background: ttoque.has-hover ? Nx.muted : #00000000;
+        ttoque := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.tecla(linha.k); }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            // coluna da tecla com largura fixa — F10/F11 não empurram
+            // o rótulo; todas as linhas alinham igual
+            VerticalLayout {
+                alignment: center;
+                width: 34px;
+                KeyCap { k: linha.k; }
+            }
+            Text {
+                text: linha.n;
+                font-family: Nx.f-body;
+                font-size: 14px;
+                font-weight: 600;
+                color: linha.ok ? Nx.fg : Nx.fg-muted;
+                opacity: linha.ok ? 1 : 0.55;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// À vista — total em destaque, formas com tecla, VALOR RECEBIDO (só
+// dinheiro), linha do lançado, poço TROCO, primário F5 SALVAR VENDA.
+component CamadaAVista inherits VerticalLayout {
+    in property <string> total_txt;
+    in property <string> troco_txt;
+    in property <[PdvPagamento]> pagamentos;
+    in property <string> valor_sugerido;
+    // forma selecionada/lançada (0 dinheiro, 1 crédito, 2 débito, 3 pix)
+    // — destacada na lista com o mesmo contorno da linha em foco do misto
+    in property <int> forma_sel;
+    callback tecla(string);
+    callback adicionar_pagamento(int, string);
+
+    // ui_cmd "focar-valor": campo com o restante, todo selecionado —
+    // digitar substitui
+    public function focar_valor() {
+        avvalor.texto = valor_sugerido;
+        foco-t.running = true;
+    }
+    public function focar_so_campo() { avvalor.focar(); }
+    public function desfocar() { avvalor.desfocar(); }
+
+    spacing: 8px;
+
+    // Âncora de foco do painel (ENTER grava e devolve o
+    // foco ao painel). Sem elemento focado as teclas se perdem — o
+    // TextInput desfocado não devolve o foco sozinho.
+    painel-fs := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+
+    foco-t := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => { avvalor.focar-selecionando(); foco-t.running = false; }
+    }
+
+    Poco {
+        height: 64px;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            padding-left: 14px;
+            padding-right: 14px;
+            Rotulo { height: 16px; text: "TOTAL DA VENDA"; }
+            Text {
+                text: total_txt;
+                font-family: Nx.f-mono;
+                font-size: 26px;
+                font-weight: 700;
+                color: Nx.fg;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+    for linha in [
+        { k: "F6",  n: "Dinheiro",          ok: true,  f: 0 },
+        { k: "F7",  n: "Vale",              ok: false, f: -1 },
+        { k: "F8",  n: "Pix",               ok: true,  f: 3 },
+        { k: "F9",  n: "Cartão de crédito", ok: true,  f: 1 },
+        { k: "F10", n: "Cartão de débito",  ok: true,  f: 2 },
+    ] : Rectangle {
+        height: 34px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: linha.ok && linha.f == root.forma_sel ? Nx.violet : #00000000;
+        background: atoque.has-hover ? Nx.muted : #00000000;
+        atoque := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.tecla(linha.k); }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                width: 34px;
+                KeyCap { k: linha.k; }
+            }
+            Text {
+                text: linha.n;
+                font-family: Nx.f-body;
+                font-size: 14px;
+                font-weight: 600;
+                color: linha.ok ? Nx.fg : Nx.fg-muted;
+                opacity: linha.ok ? 1 : 0.55;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    avvalor := NxInput {
+        rotulo: "VALOR RECEBIDO";
+        prefixo: "R$";
+        direita: true;
+        placeholder: "0,00";
+        aceito => {
+            adicionar_pagamento(0, avvalor.texto);
+            painel-fs.focus();
+        }
+    }
+
+    if pagamentos.length > 0 : Rectangle {
+        height: 34px;
+        border-radius: 8px;
+        background: Nx.violet.with-alpha(0.10);
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            Text {
+                text: "Lançado: " + pagamentos[0].forma_txt + " "
+                    + pagamentos[0].valor_txt + " — DEL remove";
+                font-family: Nx.f-body;
+                font-size: 13px;
+                font-weight: 600;
+                color: Nx.lavanda;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    Poco {
+        height: 56px;
+        VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 8px;
+            padding-left: 14px;
+            padding-right: 14px;
+            Rotulo { height: 16px; text: "TROCO"; }
+            Text {
+                text: troco_txt;
+                font-family: Nx.f-mono;
+                font-size: 22px;
+                font-weight: 700;
+                color: troco_txt != "" && troco_txt != "R$ 0,00" ? Nx.ok : Nx.fg-muted;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+    AcaoTecla {
+        tecla: "F5";
+        rotulo: "SALVAR VENDA";
+        primario: true;
+        clicou => { root.tecla("F5"); }
+    }
+}
+
+// Misto — uma linha por forma (tecla, nome, campo em mono), quatro
+// mostradores prontos do snapshot, primário F10 FINALIZAR VENDA.
+component CamadaMisto inherits VerticalLayout {
+    in property <string> total_txt;
+    in property <string> pago_txt;
+    in property <string> restante_txt;
+    in property <string> troco_txt;
+    in property <string> valor_sugerido;
+    in property <[string]> misto_valores;
+    in-out property <int> misto_linha: 0;
+    callback tecla(string);
+    callback adicionar_pagamento(int, string);
+
+    // Tecla da forma: foco no campo dela com o valor sugerido
+    // selecionado; sem `sugerir` (setas) só o foco anda e o texto fica
+    public function focar_forma(i: int, sugerir: bool) {
+        misto_linha = i;
+        if sugerir {
+            if i == 0 { m0.texto = valor_sugerido; }
+            if i == 1 { m1.texto = valor_sugerido; }
+            if i == 2 { m2.texto = valor_sugerido; }
+            if i == 3 { m3.texto = valor_sugerido; }
+        }
+        foco-t.running = true;
+    }
+    public function zera(i: int) {
+        if i == 0 { m0.texto = ""; }
+        if i == 1 { m1.texto = ""; }
+        if i == 2 { m2.texto = ""; }
+        if i == 3 { m3.texto = ""; }
+    }
+    public function desfocar_tudo() {
+        m0.desfocar(); m1.desfocar(); m2.desfocar(); m3.desfocar();
+    }
+
+    spacing: 8px;
+
+    // âncora de foco do painel — ENTER grava a linha e devolve o foco
+    // aqui: pronto para a próxima tecla de forma
+    painel-fs := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+
+    foco-t := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => {
+            if misto_linha == 0 { m0.focar-selecionando(); }
+            else if misto_linha == 1 { m1.focar-selecionando(); }
+            else if misto_linha == 2 { m2.focar-selecionando(); }
+            else { m3.focar-selecionando(); }
+            foco-t.running = false;
+        }
+    }
+
+    // Valores lançados chegam do Rust: o campo espelha a linha — MENOS
+    // enquanto o operador digita nela (o texto em edição é dele)
+    changed misto_valores => {
+        if misto_valores.length >= 4 {
+            if !m0.tem-foco { m0.texto = misto_valores[0]; }
+            if !m1.tem-foco { m1.texto = misto_valores[1]; }
+            if !m2.tem-foco { m2.texto = misto_valores[2]; }
+            if !m3.tem-foco { m3.texto = misto_valores[3]; }
+        }
+    }
+
+    m0 := LinhaMisto {
+        k: "F1"; n: "Dinheiro";
+        cursor: misto_linha == 0;
+        clicou => { root.tecla("F1"); }
+        aceito => { adicionar_pagamento(0, m0.texto); painel-fs.focus(); }
+        editado(t) => { misto_linha = 0; }
+    }
+    LinhaMisto {
+        k: "F2"; n: "Crediário";
+        ok: false; com_campo: false;
+        clicou => { root.tecla("F2"); }
+    }
+    m1 := LinhaMisto {
+        k: "F3"; n: "Cartão de crédito";
+        cursor: misto_linha == 1;
+        clicou => { root.tecla("F3"); }
+        aceito => { adicionar_pagamento(1, m1.texto); painel-fs.focus(); }
+        editado(t) => { misto_linha = 1; }
+    }
+    m2 := LinhaMisto {
+        k: "F4"; n: "Cartão de débito";
+        cursor: misto_linha == 2;
+        clicou => { root.tecla("F4"); }
+        aceito => { adicionar_pagamento(2, m2.texto); painel-fs.focus(); }
+        editado(t) => { misto_linha = 2; }
+    }
+    m3 := LinhaMisto {
+        k: "F5"; n: "Pix";
+        cursor: misto_linha == 3;
+        clicou => { root.tecla("F5"); }
+        aceito => { adicionar_pagamento(3, m3.texto); painel-fs.focus(); }
+        editado(t) => { misto_linha = 3; }
+    }
+    LinhaMisto {
+        k: "F6"; n: "Vale";
+        ok: false; com_campo: false;
+        clicou => { root.tecla("F6"); }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    Rectangle { height: 1px; background: Nx.border; }
+    LinhaTotal {
+        rotulo: "Total da venda";
+        valor: total_txt;
+        cor: Nx.fg;
+        height: 24px;
+    }
+    LinhaTotal {
+        rotulo: "Total em pagamentos";
+        valor: pago_txt;
+        cor: Nx.fg;
+        height: 24px;
+    }
+    LinhaTotal {
+        rotulo: "Restante";
+        valor: restante_txt;
+        cor: Nx.lavanda;
+        height: 24px;
+    }
+    LinhaTotal {
+        rotulo: "Troco";
+        valor: troco_txt;
+        cor: troco_txt != "" && troco_txt != "R$ 0,00" ? Nx.ok : Nx.fg;
+        height: 24px;
+    }
+    Rectangle { height: 4px; }
+    AcaoTecla {
+        tecla: "F10";
+        rotulo: "FINALIZAR VENDA";
+        primario: true;
+        clicou => { root.tecla("F10"); }
+    }
+}
+
+// ============================================================================
+export component PdvScreen inherits Rectangle {
+    // ---- in-properties da fronteira com o Rust ----
+    in property <[PdvItemLinha]>  itens;
+    in property <[PdvProdutoHit]> sugestoes;
+    in property <[PdvPagamento]>  pagamentos; // parciais do misto (slice 02)
+    in property <string> total_txt;
+    in property <string> pago_txt;
+    in property <string> restante_txt;
+    in property <string> troco_txt;
+    in property <string> numero_venda;
+    in property <string> usuario_txt;       // login do usuário logado (cabeçalho)
+    in property <string> operador_txt;      // vendedor da entrada (cabeçalho)
+    in property <string> turno_txt;         // "TURNO n" ou "" (cabeçalho)
+    in property <string> status_txt;        // "RASCUNHO"|"FINALIZADA"|"CANCELADA"
+    in property <string> erro_txt;          // mensagem apresentável do serviço
+    in property <bool>   pagamento_aberto;  // painel F1 visível
+    in property <bool>   exige_autorizacao; // modal "chama o gerente"
+    in property <string> autorizacao_motivo; // ação pendente exibida no modal
+
+    // ---- slice 02: recibo ----
+    in property <string> recibo_txt;        // recibo renderizado (fonte mono)
+    in property <bool>   recibo_visivel;    // overlay de recibo aberto
+    in property <bool>   processando;       // operação em andamento (loading)
+
+    // ---- slice 05: venda exige turno de caixa aberto ----
+    // informativo — a guarda é do serviço; quem abre/reabre turno é a
+    // entrada em Vender (slice 06)
+    in property <bool>   caixa_aberto: true;
+
+    // ---- slice 06: entrada em Vender por cima da venda ----
+    in property <bool>   entrada_visivel;
+    in property <string> entrada_data_txt;
+    in property <[string]> entrada_vendedores;
+    in property <int>    entrada_vendedor_sel;
+    in property <int>    entrada_turno_sel;
+    in property <string> entrada_situacao;
+    in property <string> entrada_valor_txt;
+    in property <bool>   entrada_valor_habilitado;
+    in property <string> entrada_aviso;
+    in property <bool>   entrada_pode_prosseguir;
+    in property <string> entrada_erro;
+    in property <bool>   entrada_exige_autorizacao;
+    in property <string> entrada_autorizacao_motivo;
+
+    // ---- slice 06: despacho de teclas, confirmações, finalização ----
+    // O Slint não decide o que a tecla faz: traduz o evento para o nome
+    // ("F1"…"F12", "CTRL+F", "ESC", "DEL", "ENTER", ".") e chama tecla();
+    // quem executa é o Rust. Continuam locais: ↑↓, digitação, ENTER de
+    // campo e o ESC que limpa texto/sugestão/comando do campo de busca.
+    in property <string> confirmacao;      // "" | "sair-pdv" | "cancelar-venda"
+    in property <string> confirmacao_txt;  // pergunta do diálogo
+    in property <string> aviso_txt;        // aviso informativo (cor de aviso)
+    in property <string> finalizacao;      // "" | "tipo" | "avista" | "misto"
+    in property <int>    forma_sel_fin;    // forma selecionada nas camadas (0..3)
+    in property <string> valor_sugerido;   // restante sem "R$" (+ linha no misto)
+    in property <[string]> misto_valores;  // 4 textos, "" = forma sem valor
+    in property <[DicaRodape]> dicas_rodape; // pares (tecla, rótulo) do Rust
+    in property <string> ui_cmd;           // comando de um toque para a tela
+    in property <int>    ui_cmd_rev;       // incrementa a cada comando
+    in property <[PdvCanceladoLinha]> cancelados; // linhas canceladas da grade
+    in property <string> qtd_total_txt;    // soma das quantidades (rodapé da tabela)
+    // data da venda no cabeçalho — em destaque quando alterada (parte 5)
+    in property <string> data_txt;
+    in property <bool>   data_destaque;
+
+    // ---- slice 06 parte 5: camada de funções (CTRL+F) — estado da SESSÃO
+    in property <string> funcoes_camada;   // "" | "menu" | "entrada" | ... | "instrucoes"
+    in property <string> funcoes_aviso;    // reservada dentro do painel
+    in property <string> funcoes_erro;     // erro dos subdiálogos/modal
+    in property <string> funcoes_contexto; // "VENDEDOR x · TURNO n"
+    in property <string> data_vigente_txt; // pré-preenche o campo de data
+    in property <string> segunda_via_txt;  // cupom em mono
+    in property <string> segunda_via_msg;
+    in property <bool>   segunda_via_tem_cupom;
+    in property <string> calculadora_visor;
+    in property <string> calculadora_conta;
+    in property <string> instrucoes_txt;
+    in property <bool>   funcoes_exige_autorizacao;
+    in property <string> funcoes_autorizacao_motivo;
+
+    // ---- callbacks da fronteira com o Rust ----
+    callback buscar(string);                  // texto do campo busca
+    callback adicionar_item(string, string);  // codigo, qtd_txt
+    callback selecionar_sugestao(string);     // codigo
+    callback cancelar_item(string);           // item_id
+    callback desconto_item(string, string);   // item_id, valor_txt (R$ ou %)
+    callback adicionar_pagamento(int, string);// forma, valor_txt — finalização
+    callback confirmar_venda();
+    callback cancelar_venda();
+    callback autorizar_gerente(string, string); // login, pin — slice 02 real
+    callback fechar_recibo();
+    callback reimprimir();
+    // slice 06 — teclas/confirmações/finalização
+    callback tecla(string);                   // tecla traduzida pela tela
+    callback responder_confirmacao(bool);     // botões do diálogo de confirmação
+    callback cancelar_item_codigo(string, string); // codigo, qtd_txt — modo "-"
+    callback remover_forma(int);              // misto: zera a linha da forma
+
+    // ---- slice 06 parte 5: funções do PDV ----
+    callback funcoes_aporte(string, string);    // valor, descrição
+    callback funcoes_sangria(string, string);   // valor, motivo
+    callback autorizar_funcao(string, string);  // login, senha do gerente
+    callback alterar_data_venda(string);        // dd/mm/aaaa
+    callback segunda_via_pesquisar(string);     // número digitado
+    callback segunda_via_reimprimir();
+
+    // ---- slice 06: entrada em Vender ----
+    callback entrada_escolher_vendedor(int);
+    callback entrada_escolher_turno(int);
+    callback entrada_prosseguir(string);      // valor de início digitado
+    callback entrada_autorizar(string, string); // login, senha do gerente
+    callback entrada_cancelar();
+
+    // ---- estado local puramente visual (nenhuma regra de negócio) ----
+    private property <int> sug_sel: 0;
+    // Comando de um toque ativo no campo de busca: 0 nenhum, 1 "*"
+    // quantidade, 2 "+" desconto no próximo item, 3 "-" cancelar item
+    // pelo código (slice 06). Estado só de tela.
+    private property <int> modo: 0;
+    private property <int> antes: 0;
+    private property <int> item_sel: -1;
+    // Cursor do misto: qual das quatro linhas de forma tem o foco —
+    // estado de foco é da tela (o Rust sabe a forma_sel das teclas,
+    // mas ↑↓ entre as linhas é navegação local).
+    private property <int> misto_linha: 0;
+    // Mini-overlay de desconto por item (agora só aberto pelo "+") —
+    // estado só visual.
+    private property <bool>   desconto_aberto: false;
+    private property <string> desconto_item_id: "";
+    private property <string> desconto_item_desc: "";
+
+    // Dicas do rodapé das camadas PURAMENTE locais (desconto,
+    // autorização, recibo, confirmação, comandos do campo) — as camadas
+    // da venda e da finalização mostram `dicas_rodape`, montada no Rust
+    // a partir da tabela única de atalhos.
+    private property <[Dica]> dicas_vazio: [];
+    private property <[Dica]> dicas_auth: [
+        { k: "ENTER", d: "avança / autoriza" },
+        { k: "ESC",   d: "cancela" },
+    ];
+    private property <[Dica]> dicas_desc: [
+        { k: "ENTER", d: "aplica" },
+        { k: "ESC",   d: "fecha" },
+    ];
+    private property <[Dica]> dicas_recibo: [
+        { k: "R",   d: "reimprime" },
+        { k: "ESC", d: "fecha" },
+    ];
+    private property <[Dica]> dicas_modo: [
+        { k: "ENTER", d: "confirma" },
+        { k: "ESC",   d: "cancela o comando" },
+    ];
+    private property <[Dica]> dicas_confirma: [
+        { k: "ENTER", d: "sim" },
+        { k: "ESC",   d: "não" },
+    ];
+    // Camada puramente local ativa? — nessas o rodapé é da lista
+    // acima; nas demais é o modelo do Rust
+    private property <bool> camada_local:
+        recibo_visivel || exige_autorizacao || desconto_aberto
+        || confirmacao != "" || modo != 0;
+    private property <[Dica]> dicas:
+        recibo_visivel    ? dicas_recibo  :
+        exige_autorizacao ? dicas_auth    :
+        desconto_aberto   ? dicas_desc    :
+        confirmacao != "" ? dicas_confirma :
+        modo != 0 ? dicas_modo : dicas_vazio;
+
+    private property <[string]> formas: [
+        "Dinheiro", "Cartão Crédito", "Cartão Débito", "Pix",
+    ];
+
+    pure function cor_status(s: string) -> color {
+        s == "FINALIZADA" ? Nx.ok :
+        s == "CANCELADA"  ? Nx.danger : Nx.fg-muted
+    }
+
+    // Código que vai para adicionar_item: sugestão destacada (se houver)
+    // ou o que está digitado no campo (bipe/EAN direto).
+    // Foco no campo de busca — chamada pela janela quando o PDV volta a
+    // ser a tela ativa (login -> pdv); a venda nasce pronta para o bipe.
+    public function ativar() {
+        busca.focar();
+    }
+
+    function codigo_alvo() -> string {
+        return sugestoes.length > 0
+            ? sugestoes[min(sug_sel, sugestoes.length - 1)].codigo
+            : busca.texto;
+    }
+
+    function confirmar_busca() {
+        // com confirmação aberta o ENTER é dela — o campo de busca
+        // engoliria a tecla no aceito antes do key-pressed
+        if confirmacao != "" {
+            tecla("ENTER");
+            return;
+        }
+        if modo == 1 {
+            // "*": o que foi digitado vira a quantidade do próximo item.
+            // (o serviço valida o número quando o item for adicionado)
+            if busca.texto != "" { qtd.texto = busca.texto; }
+            modo = 0;
+            busca.texto = "";
+            return;
+        }
+        if modo == 2 {
+            // "+": adiciona e já abre o desconto do item recém-incluído.
+            // Só abre se a linha realmente entrou (o serviço pode recusar).
+            antes = itens.length;
+            adicionar_item(codigo_alvo(), qtd.texto);
+            modo = 0;
+            busca.texto = "";
+            qtd.texto = "1";
+            sug_sel = 0;
+            if itens.length > antes {
+                item_sel = itens.length - 1;
+                abrir_desconto();
+            }
+            return;
+        }
+        if modo == 3 {
+            // "-": CANCELAR ITEM pelo código do produto — a quantidade
+            // é a do campo QTD ("coloque a quantidade que foi passada
+            // anteriormente"). A regra (linha mais
+            // recente com essa quantidade, permissão do gerente) é do Rust.
+            cancelar_item_codigo(busca.texto, qtd.texto);
+            modo = 0;
+            busca.texto = "";
+            return;
+        }
+        adicionar_item(codigo_alvo(), qtd.texto);
+        busca.texto = "";
+        qtd.texto = "1";
+        sug_sel = 0;
+    }
+
+    // Troco em destaque: só quando a venda fechou e há valor a devolver
+    // (a UI não calcula — compara a string já formatada na borda).
+    pure function tem_troco() -> bool {
+        status_txt == "FINALIZADA" && troco_txt != "" && troco_txt != "R$ 0,00"
+    }
+
+    // F7: desconto no item selecionado (o serviço interpreta "5,00" vs "10%").
+    function abrir_desconto() {
+        if item_sel >= 0 && item_sel < itens.length {
+            desconto_item_id = itens[item_sel].item_id;
+            desconto_item_desc = itens[item_sel].descricao;
+            desconto_aberto = true;
+            foco-desc.running = true;
+        }
+    }
+    function fechar_desconto() {
+        desconto_aberto = false;
+        desc-valor.texto = "";
+        busca.focar();
+    }
+    function confirmar_desconto() {
+        desconto_item(desconto_item_id, desc-valor.texto);
+        fechar_desconto();
+    }
+
+    // ↑↓ — sugestões, itens e as quatro linhas do misto. Só move cursor
+    // visual/foco; nenhuma regra de negócio.
+    function navegar(baixo: bool) {
+        if finalizacao == "misto" {
+            misto_linha = baixo
+                ? min(3, misto_linha + 1)
+                : max(0, misto_linha - 1);
+            mi-c.focar_forma(misto_linha, false);
+        } else if sugestoes.length > 0 {
+            sug_sel = baixo
+                ? min(sugestoes.length - 1, sug_sel + 1)
+                : max(0, sug_sel - 1);
+        } else if itens.length > 0 {
+            item_sel = baixo
+                ? min(itens.length - 1, item_sel + 1)
+                : max(0, item_sel - 1);
+        }
+    }
+
+    // Item removido / venda nova → o cursor nunca aponta para fora da lista.
+    changed itens => {
+        if item_sel >= itens.length { item_sel = itens.length - 1; }
+    }
+
+    // Comandos de um toque da bridge: efeitos que só
+    // existem na tela — foco e modo do campo. A revisão garante reação
+    // mesmo a dois comandos iguais seguidos.
+    changed ui_cmd_rev => {
+        if ui_cmd == "focar-busca" {
+            busca.focar();
+        } else if ui_cmd == "modo-quantidade" {
+            modo = 1;
+            busca.texto = "";
+            buscar("");
+            busca.focar();
+        } else if ui_cmd == "focar-valor" {
+            // à vista: campo VALOR RECEBIDO com o restante, todo
+            // selecionado — digitar substitui
+            av-c.focar_valor();
+        } else if ui_cmd == "focar-forma:0" {
+            mi-c.focar_forma(0, true);
+        } else if ui_cmd == "focar-forma:1" {
+            mi-c.focar_forma(1, true);
+        } else if ui_cmd == "focar-forma:2" {
+            mi-c.focar_forma(2, true);
+        } else if ui_cmd == "focar-forma:3" {
+            mi-c.focar_forma(3, true);
+        }
+    }
+
+    // A camada de finalização fechou (ESC ou venda salva): o campo de
+    // busca retoma o foco — pronto para o próximo item.
+    changed finalizacao => {
+        if finalizacao == "" && !recibo_visivel { busca.focar(); }
+    }
+
+    // Modal do gerente: abrir → foco no login; fechar (sucesso OU
+    // desistência) → campos limpos, foco volta para o contexto anterior.
+    changed exige-autorizacao => {
+        if exige-autorizacao { foco-auth.running = true; }
+        else {
+            dialogo_auth.limpar();
+            if finalizacao == "avista" { av-c.focar_so_campo(); }
+            else if finalizacao == "" { busca.focar(); }
+        }
+    }
+
+    // Recibo captura o teclado inteiro (R reimprime, ESC fecha) — o foco vai
+    // para um FocusScope próprio para que "r" não caia no campo de busca.
+    changed recibo-visivel => {
+        if recibo-visivel {
+            busca.desfocar();
+            av-c.desfocar();
+            mi-c.desfocar_tudo();
+            foco-recibo.running = true;
+        } else {
+            busca.focar();
+        }
+    }
+
+    // fechou a entrada em Vender: a venda retoma o foco (o input do
+    // diálogo é destruído junto com ele — sem refoco o teclado morre)
+    changed entrada_visivel => {
+        if !entrada_visivel && root.visible { foco-retorno.running = true; }
+    }
+    foco-retorno := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => {
+            if !entrada_visivel { busca.focar(); }
+            foco-retorno.running = false;
+        }
+    }
+
+    // Foco inicial no campo de busca: PDV nasce pronto para o bipe.
+    foco-inicial := Timer {
+        interval: 40ms;
+        triggered => {
+            busca.focar();
+            foco-inicial.running = false;
+        }
+    }
+
+    // Overlays "nascem" invisíveis (visible = opacity > 0.01 no fade-in) e
+    // elemento invisível não aceita focus() — estes timers esperam um frame.
+    foco-auth := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => { dialogo_auth.focar(); foco-auth.running = false; }
+    }
+    foco-desc := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => { desc-valor.focar(); foco-desc.running = false; }
+    }
+    foco-recibo := Timer {
+        running: false;
+        interval: 60ms;
+        triggered => { recibo-fs.focus(); foco-recibo.running = false; }
+    }
+    // (finalização: os timers de foco da à vista/misto ficam dentro
+    // das camadas — componentes próprios)
+
+    // ---- métricas de composição (só visual) ----
+    // Trilho e total crescem com a janela: 1280 → 400px, 1366 → 440px,
+    // 1920 → 520px. O total encolhe sozinho se o valor não couber.
+    private property <length> rail-w:
+        root.width >= 1800px ? 520px : root.width >= 1340px ? 440px : 400px;
+    private property <length> total-base:
+        rail-w >= 520px ? 72px : rail-w >= 440px ? 60px : 54px;
+    // largura útil do total: trilho - padding do trilho (2×20) - padding
+    // horizontal do poço do total (2×16)
+    private property <length> total-px:
+        min(total-base, 100px * (rail-w - 40px - 32px) / max(1px, medida.preferred-width));
+    private property <bool> tem_itens: itens.length > 0;
+    // Venda aberta → primária é F1 Pagamento; encerrada → F9 Nova venda
+    // (só troca o destaque; as teclas fazem o mesmo de sempre).
+    private property <bool> em_venda: status_txt == "RASCUNHO";
+    private property <PdvItemLinha> ultimo: itens[max(0, itens.length - 1)];
+
+    background: Nx.bg;
+    min-width: 960px;
+    min-height: 620px;
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        // ↑↓ precisam ser capturadas ANTES do campo com foco: o TextInput
+        // consome as setas (move o cursor do texto) e elas nunca chegariam
+        // ao key-pressed abaixo — a navegação por teclado ficava morta.
+        capture-key-pressed(event) => {
+            // camada de funções aberta: ESC é sempre da sessão (ou
+            // desistência do modal de gerente) — nunca limpa o campo;
+            // na calculadora TODA tecla vai ao Rust (os dígitos seriam
+            // engolidos pelo campo de busca antes do key-pressed)
+            if funcoes_camada != "" {
+                if event.text == Key.Escape {
+                    if funcoes_exige_autorizacao {
+                        autorizar_funcao("", "");
+                    } else {
+                        tecla("ESC");
+                    }
+                    return accept;
+                }
+                if funcoes_camada == "calculadora" {
+                    if event.text == Key.Return {
+                        tecla("ENTER");
+                    } else if event.text == Key.Backspace {
+                        tecla("BACKSPACE");
+                    } else if event.text == Key.Delete {
+                        tecla("DEL");
+                    } else {
+                        tecla(event.text);
+                    }
+                    return accept;
+                }
+            }
+            if (event.text == Key.DownArrow || event.text == Key.UpArrow)
+                && !entrada_visivel && !recibo_visivel && !exige_autorizacao && !desconto_aberto
+                && confirmacao == "" && funcoes_camada == "" {
+                navegar(event.text == Key.DownArrow);
+                return accept;
+            }
+            // com a entrada aberta NADA é capturado aqui: as teclas
+            // chegam aos campos do diálogo (setas da lista, ESC da
+            // lista/cancelar, dígitos do turno)
+            if entrada_visivel {
+                // ESC na autorização da reabertura: desistência — o
+                // TextInput do modal consumiria a tecla antes do
+                // key-pressed (a entrada em si trata o próprio ESC)
+                if event.text == Key.Escape && entrada_exige_autorizacao {
+                    entrada_autorizar("", "");
+                    return accept;
+                }
+                return reject;
+            }
+            // ESC e DEL das camadas com input: o TextInput consome as
+            // teclas antes do key-pressed — os atalhos precisam ser
+            // capturados aqui (mesmo padrão das setas acima)
+            if event.text == Key.Escape && !recibo_visivel {
+                if exige_autorizacao {
+                    autorizar_gerente("", "");
+                    return accept;
+                }
+                if desconto_aberto {
+                    fechar_desconto();
+                    return accept;
+                }
+                // confirmação e finalização: o ESC é do Rust
+                if confirmacao != "" || finalizacao != "" {
+                    tecla("ESC");
+                    return accept;
+                }
+                // venda base: com texto, sugestões ou comando no campo,
+                // o ESC limpa e fica por aqui; só o ESC "vazio" vira
+                // tecla("ESC") — a decisão de sair do PDV é do Rust
+                if busca.texto != "" || sugestoes.length > 0 || modo != 0 {
+                    busca.texto = "";
+                    qtd.texto = "1";
+                    buscar("");
+                    modo = 0;
+                    return accept;
+                }
+                tecla("ESC");
+                return accept;
+            }
+            // DEL nas camadas de finalização: zera/remove pagamento —
+            // nunca edita o texto dos campos de valor (o valor sugerido
+            // vem todo selecionado; digitar substitui)
+            if event.text == Key.Delete && confirmacao == ""
+                && !exige_autorizacao && !recibo_visivel && !desconto_aberto {
+                if finalizacao == "avista" {
+                    tecla("DEL");
+                    return accept;
+                }
+                if finalizacao == "misto" {
+                    // zera a linha com foco — o cursor é da tela
+                    remover_forma(misto_linha);
+                    mi-c.zera(misto_linha);
+                    return accept;
+                }
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            // ---- camadas modais: engolem o teclado por inteiro ----
+            if funcoes_camada != "" {
+                // F1–F12 seguem para a sessão (painel e subdiálogos);
+                // o resto é do diálogo (campos, ou a 2ª via que trata
+                // as próprias teclas no FocusScope interno)
+                if event.text == Key.F1 { tecla("F1"); return accept; }
+                if event.text == Key.F2 { tecla("F2"); return accept; }
+                if event.text == Key.F3 { tecla("F3"); return accept; }
+                if event.text == Key.F4 { tecla("F4"); return accept; }
+                if event.text == Key.F5 { tecla("F5"); return accept; }
+                if event.text == Key.F6 { tecla("F6"); return accept; }
+                if event.text == Key.F7 { tecla("F7"); return accept; }
+                if event.text == Key.F8 { tecla("F8"); return accept; }
+                if event.text == Key.F9 { tecla("F9"); return accept; }
+                if event.text == Key.F10 { tecla("F10"); return accept; }
+                if event.text == Key.F11 { tecla("F11"); return accept; }
+                if event.text == Key.F12 { tecla("F12"); return accept; }
+                return reject;
+            }
+            if entrada_visivel {
+                return accept;
+            }
+            if recibo_visivel {
+                if event.text == Key.Escape { fechar_recibo(); }
+                else if event.text == "r" || event.text == "R" { reimprimir(); }
+                return accept;
+            }
+            if exige_autorizacao {
+                if event.text == Key.Escape { autorizar_gerente("", ""); }
+                return accept;
+            }
+            if desconto_aberto {
+                if event.text == Key.Escape { fechar_desconto(); }
+                return accept;
+            }
+            // com confirmação aberta, nenhuma outra tecla age — ENTER
+            // confirma, ESC (capturado acima) desiste; o resto morre aqui
+            if confirmacao != "" {
+                if event.text == Key.Return { tecla("ENTER"); }
+                return accept;
+            }
+
+            // ---- tradução de teclas para o Rust ----
+            // CTRL+F: modificador + "f" (algumas plataformas entregam o
+            // caractere de controle \u{0006} — cobrimos os dois)
+            if event.modifiers.control
+                && (event.text == "f" || event.text == "F" || event.text == "\u{0006}") {
+                tecla("CTRL+F");
+                return accept;
+            }
+            // F3 da venda com item selecionado cancela direto — a
+            // seleção de item vive na tela; sem seleção a tecla vai ao
+            // Rust e produz o aviso da regra. Nas camadas de
+            // finalização F3 é tecla de forma — vai direto.
+            if event.text == Key.F3 && finalizacao == "" && funcoes_camada == ""
+                && item_sel >= 0 && item_sel < itens.length {
+                cancelar_item(itens[item_sel].item_id);
+                return accept;
+            }
+            if event.text == Key.F1 { tecla("F1"); return accept; }
+            if event.text == Key.F2 { tecla("F2"); return accept; }
+            if event.text == Key.F3 { tecla("F3"); return accept; }
+            if event.text == Key.F4 { tecla("F4"); return accept; }
+            if event.text == Key.F5 { tecla("F5"); return accept; }
+            if event.text == Key.F6 { tecla("F6"); return accept; }
+            if event.text == Key.F7 { tecla("F7"); return accept; }
+            if event.text == Key.F8 { tecla("F8"); return accept; }
+            if event.text == Key.F9 { tecla("F9"); return accept; }
+            if event.text == Key.F10 { tecla("F10"); return accept; }
+            if event.text == Key.F11 { tecla("F11"); return accept; }
+            if event.text == Key.F12 { tecla("F12"); return accept; }
+            reject
+        }
+
+        // ------------------------- layout base -------------------------
+        // Moldura contínua em `card` (cabeçalho + trilho + rodapé) em volta
+        // da área de trabalho em `bg`. Nenhum cartão solto.
+        VerticalLayout {
+            // x/y explícitos: o layout não dita o tamanho mínimo da janela
+            // (rail-w depende de root.width — sem isso há laço de binding)
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            spacing: 0px;
+
+            // ----- cabeçalho (48px) -----
+            Plinto {
+                raio: 0px;
+                height: 48px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: 100%;
+                    background: Nx.line;
+                }
+                // linha fina violeta enquanto o serviço trabalha — sutil,
+                // não bloqueia a tela
+                Rectangle {
+                    y: parent.height - 2px;
+                    height: 2px;
+                    width: 100%;
+                    background: Nx.violet;
+                    opacity: processando ? 1 : 0;
+                    animate opacity { duration: Fx.aviso; }
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 0px;
+                    Text {
+                        text: "NEXORA";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 6px; }
+                    Text {
+                        text: "PDV";
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 500;
+                        letter-spacing: 0.6px;
+                        color: Nx.violet-hi;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    Rectangle {
+                        width: 1px;
+                        Rectangle {
+                            y: 14px;
+                            width: 1px;
+                            height: parent.height - 28px;
+                            background: Nx.border;
+                        }
+                    }
+                    Rectangle { width: 16px; }
+                    Rectangle { horizontal-stretch: 1; }
+                    // "processando…" ocupa espaço fixo para não deslocar o
+                    // número da venda nem o estado
+                    HorizontalLayout {
+                        spacing: 8px;
+                        opacity: processando ? 1 : 0;
+                        animate opacity { duration: Fx.aviso; }
+                        Rectangle {
+                            width: 6px;
+                            Rectangle {
+                                y: (parent.height - 6px) / 2;
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Nx.violet-hi;
+                            }
+                        }
+                        Text {
+                            text: "processando…";
+                            font-family: Nx.f-body;
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: Nx.fg-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { width: 16px; }
+                    // slice 06: UM grupo só, alinhado à direita —
+                    // USUÁRIO · VENDEDOR · CAIXA · TURNO sem separador
+                    // sobrando. Faltando largura, o trecho do usuário
+                    // some inteiro (com o separador dele), nunca elidido
+                    // pela metade
+                    HorizontalLayout {
+                        spacing: 0px;
+                        if root.width >= 1200px : Text {
+                            text: "USUÁRIO " + usuario_txt + " · ";
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Nx.fg-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "VENDEDOR " + operador_txt + " · CAIXA 01"
+                                + (turno_txt != "" ? " · " + turno_txt : "");
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Nx.fg;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        // data da venda em destaque (cor de atenção) só
+                        // quando alterada pelas funções do PDV (parte 5)
+                        if data_destaque : Text {
+                            text: " · DATA " + data_txt;
+                            font-family: Nx.f-body;
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: Nx.warn;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { width: 16px; }
+                    Rotulo { text: "VENDA"; }
+                    Rectangle { width: 8px; }
+                    Text {
+                        text: numero_venda;
+                        font-family: Nx.f-mono;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { width: 16px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: chip.preferred-width + 20px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: cor_status(status_txt).with-alpha(0.16);
+                            animate background { duration: Fx.estado; }
+                            chip := Text {
+                                width: 100%;
+                                height: 100%;
+                                text: status_txt;
+                                font-family: Nx.f-body;
+                                font-size: 11px;
+                                font-weight: 700;
+                                letter-spacing: 0.6px;
+                                color: status_txt == "RASCUNHO"
+                                    ? Nx.lavanda : cor_status(status_txt);
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ----- corpo -----
+            HorizontalLayout {
+                spacing: 0px;
+
+                // ----- área de trabalho: barra de comando + tabela -----
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+
+                    area := Rectangle {
+                        x: 20px;
+                        y: 16px;
+                        width: parent.width - 40px;
+                        height: parent.height - 16px;
+
+                        // barra de comando: busca + quantidade, uma linha só
+                        HorizontalLayout {
+                            x: 0;
+                            y: 0;
+                            width: 100%;
+                            height: 48px;
+                            spacing: 10px;
+                            busca := NxInput {
+                                compacto: true;
+                                rotulo: "BUSCA";
+                                prefixo: modo == 1 ? "QUANTIDADE"
+                                       : modo == 2 ? "DESCONTO NO PRÓXIMO ITEM"
+                                       : modo == 3 ? "CANCELAR ITEM" : "";
+                                destaque: true;
+                                placeholder: modo == 1 ? "Digite a quantidade e tecle ENTER"
+                                           : modo == 2 ? "Bipe o produto que vai receber o desconto"
+                                           : modo == 3 ? "Passe o código do produto a cancelar"
+                                           : "Bipe o código de barras ou digite o nome do produto";
+                                horizontal-stretch: 1;
+                                aceito => { confirmar_busca(); }
+                                // Comandos de um toque no campo vazio:
+                                // "*" quantidade, "+" desconto
+                                // no próximo item, "-" cancelar item pelo código.
+                                // "." é o fora do estoque — reservado: a tecla vai
+                                // ao Rust (aviso) e o caractere não entra no campo.
+                                // Leitor de código nunca começa por esses símbolos.
+                                editado(t) => {
+                                    if modo == 0 && t == "*" {
+                                        modo = 1;
+                                        self.texto = "";
+                                        buscar("");
+                                    } else if modo == 0 && t == "+" {
+                                        modo = 2;
+                                        self.texto = "";
+                                        buscar("");
+                                    } else if modo == 0 && t == "-" && finalizacao == "" {
+                                        modo = 3;
+                                        self.texto = "";
+                                        buscar("");
+                                    } else if modo == 0 && t == "." {
+                                        self.texto = "";
+                                        tecla(".");
+                                    } else if modo != 1 && modo != 3 {
+                                        sug_sel = 0;
+                                        buscar(t);
+                                    }
+                                }
+                            }
+                            qtd := NxInput {
+                                compacto: true;
+                                rotulo: "QTD";
+                                prefixo: "QTD";
+                                direita: true;
+                                texto: "1";
+                                width: 124px;
+                                aceito => { confirmar_busca(); }
+                            }
+                        }
+
+                        // cabeçalho da tabela (mesmas colunas de LinhaItem)
+                        HorizontalLayout {
+                            x: 0;
+                            y: 60px;
+                            width: 100%;
+                            height: 30px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            Rotulo {
+                                text: "#";
+                                width: 28px;
+                                horizontal-alignment: right;
+                            }
+                            Rotulo {
+                                text: "DESCRIÇÃO";
+                                horizontal-stretch: 1;
+                            }
+                            Rotulo {
+                                text: "QTD";
+                                width: 72px;
+                                horizontal-alignment: right;
+                            }
+                            Rotulo {
+                                text: "UNITÁRIO";
+                                width: 112px;
+                                horizontal-alignment: right;
+                            }
+                            Rotulo {
+                                text: "TOTAL";
+                                width: 120px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        Rectangle {
+                            y: 90px;
+                            width: 100%;
+                            height: 1px;
+                            background: Nx.border;
+                        }
+
+                        // estado vazio: ensina o primeiro gesto — com a marca
+                        // parada em voxel pequeno quando há altura de sobra
+                        if itens.length == 0 : vazio := VerticalLayout {
+                            y: 91px;
+                            width: 100%;
+                            height: parent.height - 91px - 36px;
+                            alignment: center;
+                            spacing: 8px;
+                            if vazio.height >= 420px : HorizontalLayout {
+                                alignment: center;
+                                MarcaVoxel {
+                                    escala: 1;
+                                }
+                            }
+                            Text {
+                                text: status_txt == "RASCUNHO" ? "Caixa livre" : "Venda encerrada";
+                                font-family: Nx.f-head;
+                                font-size: 24px;
+                                font-weight: 700;
+                                color: Nx.fg;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Bipe o código de barras ou digite o nome do produto e tecle ENTER.";
+                                font-family: Nx.f-body;
+                                font-size: 14px;
+                                color: Nx.fg-muted;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        Flickable {
+                            y: 91px;
+                            width: 100%;
+                            height: parent.height - 91px - 36px;
+                            content-height: grade.preferred-height;
+                            grade := VerticalLayout {
+                                width: 100%;
+                                spacing: 0px;
+                                for item[i] in itens : LinhaItem {
+                                    item: item;
+                                    ordem: i + 1;
+                                    alto: root.height >= 900px;
+                                    selecionado: i == item_sel;
+                                    clicou => { item_sel = i; }
+                                }
+                                for c in cancelados : LinhaCancelado {
+                                    linha: c;
+                                    alto: root.height >= 900px;
+                                }
+                            }
+                        }
+
+                        // faixa de contagem (rodapé da tabela)
+                        Rectangle {
+                            y: parent.height - 36px;
+                            width: 100%;
+                            height: 36px;
+                            Rectangle {
+                                y: 0;
+                                width: 100%;
+                                height: 1px;
+                                background: Nx.line;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text {
+                                    text: itens.length == 0 ? "Nenhum item"
+                                        : "Itens " + itens.length + " · Quantidade " + qtd_total_txt;
+                                    font-family: Nx.f-body;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Nx.fg-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        // dropdown de sugestões (overlay sobre a tabela — sem
+                        // deslocar layout)
+                        if sugestoes.length > 0 : Rectangle {
+                            x: 0;
+                            y: 52px;
+                            width: parent.width - 134px;
+                            height: min(6, sugestoes.length) * 40px + 12px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Nx.border;
+                            background: Nx.muted;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: #00000066;
+                            clip: true;
+                            VerticalLayout {
+                                padding: 6px;
+                                for hit[i] in sugestoes : LinhaSugestao {
+                                    hit: hit;
+                                    ativo: i == sug_sel;
+                                    clicou => { selecionar_sugestao(hit.codigo); }
+                                }
+                            }
+                        }
+
+                        // busca sem resultado — mesmo lugar do dropdown
+                        if sugestoes.length == 0 && busca.texto != "" && modo == 0 : Rectangle {
+                            x: 0;
+                            y: 52px;
+                            width: parent.width - 134px;
+                            height: 40px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Nx.border;
+                            background: Nx.muted;
+                            Text {
+                                x: 14px;
+                                width: parent.width - 28px;
+                                height: 100%;
+                                text: "Nenhum produto encontrado. ESC limpa a busca.";
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                color: Nx.fg-muted;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                // ----- trilho: último item → pagamentos → total → pagar -----
+                Plinto {
+                    raio: 0px;
+                    width: rail-w;
+                    Rectangle {
+                        x: 0;
+                        width: 1px;
+                        height: 100%;
+                        background: Nx.line;
+                    }
+                    // mede o total a 100px para calcular a fonte que cabe
+                    medida := Text {
+                        visible: false;
+                        text: total_txt;
+                        font-family: Nx.f-mono;
+                        font-size: 100px;
+                        font-weight: 700;
+                    }
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 0px;
+
+                        // último item registrado — poço: mostrador rebaixado.
+                        // Slice 06 retrabalho (evidência pdv-item-cancelado.png):
+                        // descrição + quatro linhas rótulo/valor em mono —
+                        // valor unitário, quantidade, subtotal e código
+                        Poco {
+                            height: tem_itens ? 172px : 74px;
+                            VerticalLayout {
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 0px;
+                                Rotulo {
+                                    height: 16px;
+                                    text: "ÚLTIMO ITEM";
+                                }
+                                Rectangle { height: 6px; }
+                                Text {
+                                    height: 26px;
+                                    text: tem_itens ? ultimo.descricao : "Aguardando o primeiro item";
+                                    font-family: Nx.f-head;
+                                    font-size: 18px;
+                                    font-weight: tem_itens ? 700 : 500;
+                                    color: tem_itens ? Nx.fg : Nx.fg-muted;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if tem_itens : VerticalLayout {
+                                    spacing: 0px;
+                                    for par in [
+                                        { r: "Valor unitário", v: ultimo.unit_txt },
+                                        { r: "Quantidade",     v: ultimo.qtd_txt },
+                                        { r: "Subtotal",       v: ultimo.total_txt },
+                                        { r: "Código",         v: ultimo.codigo },
+                                    ] : HorizontalLayout {
+                                        height: 22px;
+                                        Text {
+                                            text: par.r;
+                                            font-family: Nx.f-body;
+                                            font-size: 12px;
+                                            color: Nx.fg-muted;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Text {
+                                            text: par.v;
+                                            font-family: Nx.f-mono;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: Nx.fg;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // o espaço flexível do trilho fica entre este poço
+                        // e o total (o bloco de pagamentos saiu da tela
+                        // base — pagamento é no painel de finalização)
+                        Rectangle { vertical-stretch: 1; }
+
+                        Rectangle { height: 12px; }
+
+                        // TOTAL — o maior elemento da tela, no poço-mostrador
+                        Poco {
+                            height: total-px * 1.18 + 16px + 20px;
+                            VerticalLayout {
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 0px;
+                                Rotulo {
+                                    height: 16px;
+                                    text: "TOTAL DA VENDA";
+                                }
+                                // (a largura do texto não pode alimentar o
+                                // tamanho mínimo da janela — altura fixa)
+                                Rectangle {
+                                    height: total-px * 1.18;
+                                    Text {
+                                        x: 0;
+                                        width: 100%;
+                                        height: 100%;
+                                        text: total_txt;
+                                        font-family: Nx.f-mono;
+                                        font-size: total-px;
+                                        font-weight: 700;
+                                        letter-spacing: -0.03 * total-px;
+                                        color: Nx.fg;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 12px; }
+
+                        // Trilho do slice 06: primário
+                        // F1 FINALIZAR VENDA; grade 2×2 F2/F3/F4/CTRL+F.
+                        // Os botões são a mesma tecla — clicar despacha
+                        // para o Rust como se fosse o teclado.
+                        AcaoTecla {
+                            tecla: "F1";
+                            rotulo: "FINALIZAR VENDA";
+                            primario: true;
+                            clicou => { tecla("F1"); }
+                        }
+                        Rectangle { height: 8px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            AcaoTecla {
+                                width: (parent.width - 8px) / 2;
+                                tecla: "F2";
+                                rotulo: "CANCELAR VENDA";
+                                perigo: true;
+                                clicou => { tecla("F2"); }
+                            }
+                            AcaoTecla {
+                                tecla: "F3";
+                                rotulo: "CANCELAR ITEM";
+                                clicou => {
+                                    // com item selecionado cancela direto —
+                                    // a seleção vive na tela; sem seleção
+                                    // a tecla vai ao Rust e vira aviso
+                                    if item_sel >= 0 && item_sel < itens.length {
+                                        cancelar_item(itens[item_sel].item_id);
+                                    } else {
+                                        tecla("F3");
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 8px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            AcaoTecla {
+                                width: (parent.width - 8px) / 2;
+                                tecla: "F4";
+                                rotulo: "QUANTIDADE";
+                                clicou => { tecla("F4"); }
+                            }
+                            AcaoTecla {
+                                tecla: "CTRL+F";
+                                rotulo: "FUNÇÕES";
+                                clicou => { tecla("CTRL+F"); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ----- rodapé de atalhos (32px) -----
+            Rectangle {
+                height: 32px;
+                background: Nx.card;
+                Rectangle {
+                    y: 0; height: 1px; width: 100%;
+                    background: Nx.line;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-left: 20px;
+                    spacing: 18px;
+                    // camadas puramente locais: dicas locais
+                    for d in dicas : HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: d.k; }
+                        }
+                        Text {
+                            text: d.d;
+                            font-family: Nx.f-body;
+                            font-size: 12px;
+                            color: Nx.fg-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                    // camadas da venda/finalização: dicas montadas no Rust
+                    // a partir da tabela única de atalhos
+                    if !camada_local : HorizontalLayout {
+                        spacing: 18px;
+                        for d in dicas_rodape : HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                KeyCap { k: d.tecla; }
+                            }
+                            Text {
+                                text: d.rotulo;
+                                font-family: Nx.f-body;
+                                font-size: 12px;
+                                color: Nx.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ------------------------- scrim do painel -----------------------
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: pagamento_aberto ? 0.55 : 0;
+            background: #000000;
+            width: 100%; height: 100%;
+            TouchArea { } // engole cliques — o painel fica modal
+        }
+
+        // ------------------------- finalização (slice 06 §3) ------------
+        // No lugar do painel de pagamento antigo — mesma posição e
+        // largura. Camadas: tipo de venda → à vista ou misto. As teclas
+        // são despachadas ao Rust; aqui só clique e campo de valor. As
+        // camadas são componentes posicionados (não `if`): ids dentro
+        // de condicional não são acessíveis e o foco programático
+        // precisa das funções públicas delas.
+        Plinto {
+            elevado: true;
+            raio: 0px;
+            visible: self.opacity > 0.01;
+            opacity: pagamento_aberto ? 1 : 0;
+            // ocupa a área do trilho: abaixo do cabeçalho de 48px e
+            // acima do rodapé de 32px — o cabeçalho continua legível
+            y: 48px;
+            x: parent.width - self.width;
+            width: min(430px, parent.width);
+            height: parent.height - 48px - 32px;
+            Rectangle {
+                x: 0; y: 0; width: 1px; height: 100%;
+                background: Nx.border;
+            }
+            // título da camada + ESC — posicionado, fora das camadas
+            HorizontalLayout {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: 28px;
+                spacing: 8px;
+                Text {
+                    text: finalizacao == "tipo" ? "TIPO DE VENDA"
+                        : finalizacao == "avista" ? "VENDA À VISTA"
+                        : "PAGAMENTO MISTO";
+                    font-family: Nx.f-head;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Nx.fg;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                KeyCap { k: "ESC"; }
+                Text {
+                    text: finalizacao == "tipo" ? "volta" : "cancela";
+                    font-family: Nx.f-body;
+                    font-size: 12px;
+                    color: Nx.fg-muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            tipo-c := CamadaTipo {
+                x: 24px;
+                y: 64px;
+                width: parent.width - 48px;
+                height: parent.height - 88px;
+                visible: finalizacao == "tipo";
+                total_txt: root.total_txt;
+                tecla(t) => { root.tecla(t); }
+            }
+            av-c := CamadaAVista {
+                x: 24px;
+                y: 64px;
+                width: parent.width - 48px;
+                height: parent.height - 88px;
+                visible: finalizacao == "avista";
+                total_txt: root.total_txt;
+                troco_txt: root.troco_txt;
+                pagamentos: root.pagamentos;
+                valor_sugerido: root.valor_sugerido;
+                forma_sel: root.forma_sel_fin;
+                tecla(t) => { root.tecla(t); }
+                adicionar_pagamento(f, v) => { root.adicionar_pagamento(f, v); }
+            }
+            mi-c := CamadaMisto {
+                x: 24px;
+                y: 64px;
+                width: parent.width - 48px;
+                height: parent.height - 88px;
+                visible: finalizacao == "misto";
+                total_txt: root.total_txt;
+                pago_txt: root.pago_txt;
+                restante_txt: root.restante_txt;
+                troco_txt: root.troco_txt;
+                valor_sugerido: root.valor_sugerido;
+                misto_valores: root.misto_valores;
+                misto_linha <=> root.misto_linha;
+                tecla(t) => { root.tecla(t); }
+                adicionar_pagamento(f, v) => { root.adicionar_pagamento(f, v); }
+            }
+        }
+
+        // ------------------------- modal autorização ---------------------
+        // componente compartilhado com a tela Caixa (ui/dialogos.slint)
+        // — mesma cara e comportamento do modal que nasceu aqui
+        dialogo_auth := DialogoAutorizacao {
+            visible: self.opacity > 0.01;
+            opacity: exige_autorizacao ? 1 : 0;
+            animate opacity { duration: Fx.modal; }
+            ativo: exige_autorizacao;
+            motivo: autorizacao_motivo;
+            erro: erro_txt;
+            autorizar(login, senha) => { root.autorizar_gerente(login, senha); }
+        }
+
+        // ------------------------- overlay desconto (F7) -----------------
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: desconto_aberto && !exige_autorizacao && !recibo_visivel
+                ? 1 : 0;
+            width: 100%; height: 100%;
+            background: #000000a0;
+            TouchArea { }
+            Plinto {
+                elevado: true;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 380px;
+                height: 292px;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+                    Text {
+                        text: "DESCONTO NO ITEM";
+                        font-family: Nx.f-head;
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Nx.lavanda;
+                    }
+                    Text {
+                        height: 20px;
+                        text: desconto_item_desc;
+                        font-family: Nx.f-body;
+                        font-size: 13px;
+                        color: Nx.fg-muted;
+                        overflow: elide;
+                    }
+                    desc-valor := NxInput {
+                        rotulo: "VALOR DO DESCONTO — R$ OU %";
+                        placeholder: "5,00 ou 10%";
+                        aceito => { confirmar_desconto(); }
+                    }
+                    Text {
+                        text: "R$ fixo (ex.: 5,00) ou percentual (ex.: 10%)";
+                        font-family: Nx.f-body;
+                        font-size: 12px;
+                        color: Nx.fg-muted;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        AcaoTecla {
+                            tecla: "ESC";
+                            rotulo: "CANCELAR";
+                            horizontal-stretch: 1;
+                            clicou => { fechar_desconto(); }
+                        }
+                        AcaoTecla {
+                            tecla: "ENTER";
+                            rotulo: "APLICAR";
+                            primario: true;
+                            height: 44px; // par com o botão secundário ao lado
+                            horizontal-stretch: 1;
+                            clicou => { confirmar_desconto(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ------------------------- confirmação (slice 06) ---------------
+        // Estado do Rust ("Sair do PDV?" / "Cancelar esta venda?") —
+        // ENTER sim, ESC não; com ela aberta nenhuma outra tecla age.
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: confirmacao != "" ? 1 : 0;
+            width: 100%; height: 100%;
+            background: #000000a0;
+            TouchArea { }
+            Plinto {
+                elevado: true;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 380px;
+                height: 190px;
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+                    Text {
+                        text: confirmacao_txt;
+                        font-family: Nx.f-head;
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: Nx.fg;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        AcaoTecla {
+                            tecla: "ESC";
+                            rotulo: "NÃO";
+                            horizontal-stretch: 1;
+                            clicou => { responder_confirmacao(false); }
+                        }
+                        AcaoTecla {
+                            tecla: "ENTER";
+                            rotulo: "SIM";
+                            primario: true;
+                            height: 44px; // par com o botão secundário ao lado
+                            horizontal-stretch: 1;
+                            clicou => { responder_confirmacao(true); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ------------------------- overlay de recibo ---------------------
+        // Recibo já vem formatado do serviço — a tela só emoldura o papel.
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: recibo_visivel ? 1 : 0;
+            width: 100%; height: 100%;
+            background: #000000b0;
+            TouchArea { }
+            recibo-fs := FocusScope {
+                width: 100%;
+                height: 100%;
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        fechar_recibo();
+                    } else if e.text == "r" || e.text == "R" {
+                        reimprimir();
+                    }
+                    // engole TODAS as teclas — recibo é modal
+                    accept
+                }
+                Plinto {
+                    elevado: true;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: min(460px, parent.width - 48px);
+                    height: min(600px, parent.height - 64px);
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "RECIBO";
+                                font-family: Nx.f-head;
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: Nx.lavanda;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            KeyCap { k: "R"; }
+                            Text {
+                                text: "reimprime";
+                                font-family: Nx.f-body;
+                                font-size: 12px;
+                                color: Nx.fg-muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { width: 8px; }
+                            KeyCap { k: "ESC"; }
+                            Text {
+                                text: "fecha";
+                                font-family: Nx.f-body;
+                                font-size: 12px;
+                                color: Nx.fg-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        // "papel" do recibo: poço rebaixado, mono, sem wrap
+                        Poco {
+                            vertical-stretch: 1;
+                            clip: true;
+                            Flickable {
+                                width: 100%;
+                                height: 100%;
+                                content-width: rt.preferred-width + 28px;
+                                content-height: rt.preferred-height + 28px;
+                                rt := Text {
+                                    x: 14px;
+                                    y: 14px;
+                                    text: recibo_txt;
+                                    font-family: Nx.f-mono;
+                                    font-size: 12px;
+                                    color: Nx.fg;
+                                    wrap: no-wrap;
+                                }
+                            }
+                            if recibo_txt == "" : Text {
+                                width: 100%;
+                                height: 100%;
+                                text: "sem recibo para exibir";
+                                font-family: Nx.f-body;
+                                font-size: 13px;
+                                color: Nx.fg-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            AcaoTecla {
+                                tecla: "R";
+                                rotulo: "REIMPRIMIR";
+                                primario: true;
+                                height: 44px; // par com o botão secundário ao lado
+                                horizontal-stretch: 1;
+                                clicou => { reimprimir(); }
+                            }
+                            AcaoTecla {
+                                tecla: "ESC";
+                                rotulo: "FECHAR";
+                                horizontal-stretch: 1;
+                                clicou => { fechar_recibo(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- entrada em Vender (slice 06) ----------------
+        // Entrar em Vender sempre abre este diálogo por cima da venda:
+        // vendedor, turno e valor de início — a abertura/reabertura de
+        // turno passa por aqui. `root.visible` na condição: o PDV é
+        // sempre-vivo mesmo fora de cena — sem ela o input do diálogo
+        // nasceria invisível e tomaria o foco do app inteiro.
+        if entrada_visivel && root.visible && !entrada_exige_autorizacao : DialogoEntrada {
+            data_txt: root.entrada_data_txt;
+            vendedores: root.entrada_vendedores;
+            vendedor_sel: root.entrada_vendedor_sel;
+            turno_sel: root.entrada_turno_sel;
+            situacao: root.entrada_situacao;
+            valor_txt: root.entrada_valor_txt;
+            valor_habilitado: root.entrada_valor_habilitado;
+            aviso: root.entrada_aviso;
+            pode_prosseguir: root.entrada_pode_prosseguir;
+            erro: root.entrada_erro;
+            escolher_vendedor(i) => { root.entrada_escolher_vendedor(i); }
+            escolher_turno(n) => { root.entrada_escolher_turno(n); }
+            prosseguir(valor) => { root.entrada_prosseguir(valor); }
+            cancelar => { root.entrada_cancelar(); }
+        }
+
+        // reabertura de turno fechado: a credencial do gerente por cima
+        // da entrada — a pendente (motivo) e o erro vêm do Rust
+        if entrada_visivel && entrada_exige_autorizacao && root.visible : DialogoAutorizacao {
+            motivo: root.entrada_autorizacao_motivo;
+            erro: root.entrada_erro;
+            autorizar(login, senha) => { root.entrada_autorizar(login, senha); }
+        }
+
+        // ---------------- camada de funções do PDV (CTRL+F) ----------------
+        // Instanciada condicionalmente: fechada ela não existe — nada
+        // invisível segura foco (regra permanente).
+        if funcoes_camada != "" && root.visible : CamadaFuncoes {
+            camada: root.funcoes_camada;
+            aviso: root.funcoes_aviso;
+            erro: root.funcoes_erro;
+            contexto: root.funcoes_contexto;
+            data_vigente: root.data_vigente_txt;
+            sv_txt: root.segunda_via_txt;
+            sv_msg: root.segunda_via_msg;
+            sv_tem_cupom: root.segunda_via_tem_cupom;
+            calc_visor: root.calculadora_visor;
+            calc_conta: root.calculadora_conta;
+            instrucoes: root.instrucoes_txt;
+            exige_autorizacao: root.funcoes_exige_autorizacao;
+            autorizacao_motivo: root.funcoes_autorizacao_motivo;
+            tecla(t) => { root.tecla(t); }
+            aporte(v, d) => { root.funcoes_aporte(v, d); }
+            sangria(v, m) => { root.funcoes_sangria(v, m); }
+            alterar_data(d) => { root.alterar_data_venda(d); }
+            sv_pesquisar(n) => { root.segunda_via_pesquisar(n); }
+            sv_reimprimir => { root.segunda_via_reimprimir(); }
+            autorizar(l, sn) => { root.autorizar_funcao(l, sn); }
+        }
+
+        // ------------------------- aviso de erro -------------------------
+        // Renderizado por último = sempre por cima dos scrims/painéis.
+        // Fica sobre a faixa de contagem, sem cobrir a busca nem o total.
+
+        // Com o modal de gerente aberto o erro aparece dentro dele.
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: erro_txt != "" && !exige_autorizacao ? 1 : 0;
+            animate opacity { duration: Fx.aviso; }
+            x: 20px;
+            y: parent.height - 32px - self.height - 6px;
+            width: min(640px, parent.width - rail-w - 40px);
+            height: 40px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Nx.danger;
+            background: #2a1218;
+            Text {
+                x: 14px;
+                width: parent.width - 28px;
+                height: 100%;
+                text: erro_txt;
+                font-family: Nx.f-body;
+                font-size: 13px;
+                font-weight: 600;
+                color: #fecaca;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // ------------------------- aviso informativo --------------------
+        // Mesma linha de mensagem da tela, em cor de aviso (não a de
+        // erro) — tecla reservada, "Venda cancelada.", "Inclua um item
+        // antes de finalizar." Qualquer ação seguinte limpa (no Rust).
+        Rectangle {
+            visible: self.opacity > 0.01;
+            opacity: aviso_txt != "" && erro_txt == "" && !exige_autorizacao ? 1 : 0;
+            animate opacity { duration: Fx.aviso; }
+            x: 20px;
+            y: parent.height - 32px - self.height - 6px;
+            width: min(640px, parent.width - rail-w - 40px);
+            height: 40px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Nx.warn;
+            background: #2a2212;
+            Text {
+                x: 14px;
+                width: parent.width - 28px;
+                height: 100%;
+                text: aviso_txt;
+                font-family: Nx.f-body;
+                font-size: 13px;
+                font-weight: 600;
+                color: #fde68a;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
