@@ -20,6 +20,7 @@ use chrono::{DateTime, Local, Utc};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::domain::config::{Empresa, LarguraCupom};
 use crate::domain::money::{Money, Qtd};
 use crate::domain::pagamento::{FormaPagamento, Pagamento};
 use crate::domain::venda::Venda;
@@ -30,10 +31,6 @@ use super::portas::{
 
 /// Rodapé obrigatório do comprovante (não é NF-e nem NFC-e).
 pub const RODAPE_SEM_VALOR_FISCAL: &str = "COMPROVANTE SEM VALOR FISCAL";
-
-/// Largura padrão do bobina de 80mm em fonte normal (48 também é comum —
-/// `render_texto` aceita qualquer largura >= 20).
-pub const LARGURA_ESCPOS: usize = 42;
 
 #[derive(Debug, Error)]
 pub enum ErroImpressao {
@@ -52,17 +49,6 @@ pub enum ErroImpressao {
 // ---------------------------------------------------------------------------
 // Documento
 // ---------------------------------------------------------------------------
-
-/// Identificação do estabelecimento no cabeçalho. Demo/config: quem chama
-/// preenche (cadastro de empresa é slice futura); campos vazios são omitidos.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DadosEstabelecimento {
-    pub nome: String,
-    /// CNPJ/CPF formatado (ou vazio — omite a linha).
-    pub doc: String,
-    /// Endereço em uma linha (ou vazio — omite a linha).
-    pub endereco: String,
-}
 
 /// Item do comprovante — snapshot já calculado da linha da venda.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +78,8 @@ pub struct ReciboDocumento {
     /// Chave de idempotência do enfileiramento. Padrão: `venda_id` (um
     /// recibo por venda); `com_op_uuid` sobrepõe com o op_uuid da operação.
     pub op_uuid: Uuid,
-    pub estabelecimento: DadosEstabelecimento,
+    pub estabelecimento: Empresa,
+    pub largura: LarguraCupom,
     /// Numeração por estação "EE-SSSSSS" (ex.: "01-000042").
     pub numero_exibido: String,
     pub estacao_id: i64,
@@ -123,13 +110,14 @@ impl ReciboDocumento {
         venda: &Venda,
         pagamentos: &[Pagamento],
         troco: Money,
-        estab: &DadosEstabelecimento,
+        estab: &Empresa,
         operador_nome: &str,
     ) -> Self {
         Self {
             venda_id: venda.id,
             op_uuid: venda.id,
             estabelecimento: estab.clone(),
+            largura: LarguraCupom::default(),
             numero_exibido: venda.numero_exibido.clone(),
             estacao_id: venda.estacao_id,
             emitido_em: venda.criada_em,
@@ -202,14 +190,21 @@ impl ReciboDocumento {
         };
 
         let estab = &self.estabelecimento;
-        if !estab.nome.is_empty() {
-            push(estab.nome.clone(), true, true);
+        for linha in quebrar(estab.nome_exibido(), w) {
+            push(linha, true, true);
         }
-        if !estab.doc.is_empty() {
-            push(format!("CNPJ/CPF: {}", estab.doc), true, false);
+        if !estab.documento.is_empty() {
+            for linha in quebrar(&format!("CNPJ/CPF: {}", estab.documento), w) {
+                push(linha, true, false);
+            }
         }
-        if !estab.endereco.is_empty() {
-            push(estab.endereco.clone(), true, false);
+        for linha in quebrar(&estab.endereco, w) {
+            push(linha, true, false);
+        }
+        if !estab.telefone.is_empty() {
+            for linha in quebrar(&format!("Telefone: {}", estab.telefone), w) {
+                push(linha, true, false);
+            }
         }
         push("-".repeat(w), false, false);
         push(format!("CUPOM {}", self.numero_exibido), false, false);
@@ -286,7 +281,12 @@ impl ReciboDocumento {
             true,
         );
         push("-".repeat(w), false, false);
-        push(RODAPE_SEM_VALOR_FISCAL.to_string(), true, false);
+        for linha in quebrar(&estab.rodape, w) {
+            push(linha, true, false);
+        }
+        for linha in quebrar(RODAPE_SEM_VALOR_FISCAL, w) {
+            push(linha, true, false);
+        }
         ls
     }
 
@@ -314,7 +314,7 @@ impl ReciboDocumento {
     pub fn render_escpos(&self) -> Vec<u8> {
         const ESC: u8 = 0x1B;
         const GS: u8 = 0x1D;
-        let w = LARGURA_ESCPOS;
+        let w = self.largura.colunas();
         let mut out: Vec<u8> = Vec::new();
         out.extend_from_slice(&[ESC, b'@']); // inicializa a impressora
 
@@ -329,7 +329,7 @@ impl ReciboDocumento {
                 negrito = linha.negrito;
                 out.extend_from_slice(&[ESC, b'E', u8::from(negrito)]);
             }
-            out.extend_from_slice(sem_acento(&truncar(&linha.texto, w)).as_bytes());
+            out.extend_from_slice(truncar(&sem_acento(&linha.texto), w).as_bytes());
             out.push(b'\n');
         }
         // estado limpo + avanço até a serra + corte parcial
@@ -387,6 +387,14 @@ impl<R: RepositorioImpressao> ServicoImpressao<R> {
         &mut self,
         doc: &ReciboDocumento,
     ) -> Result<JobImpressao, ErroImpressao> {
+        self.guardar_recibo(doc, false)
+    }
+
+    pub fn guardar_recibo(
+        &mut self,
+        doc: &ReciboDocumento,
+        aguarda_operador: bool,
+    ) -> Result<JobImpressao, ErroImpressao> {
         let mut job = JobImpressao {
             id: 0,
             venda_id: doc.venda_id,
@@ -394,6 +402,7 @@ impl<R: RepositorioImpressao> ServicoImpressao<R> {
             payload_escpos: doc.render_escpos(),
             status: StatusImpressao::Pendente,
             tentativas: 0,
+            aguarda_operador,
         };
         job.id = self.repo.enfileirar(&job)?;
         Ok(job)
@@ -437,9 +446,21 @@ impl<R: RepositorioImpressao> ServicoImpressao<R> {
             .repo
             .job_da_venda(venda_id)?
             .ok_or(ErroImpressao::ReciboNaoEncontrado(venda_id))?;
-        destino
-            .enviar(&job.payload_escpos)
-            .map_err(ErroImpressao::Destino)
+        match destino.enviar(&job.payload_escpos) {
+            Ok(()) => {
+                if job.aguarda_operador {
+                    self.repo.marcar(job.id, StatusImpressao::Impresso, None)?;
+                }
+                Ok(())
+            }
+            Err(msg) => {
+                if job.aguarda_operador {
+                    self.repo
+                        .marcar(job.id, StatusImpressao::Falhou, Some(&msg))?;
+                }
+                Err(ErroImpressao::Destino(msg))
+            }
+        }
     }
 }
 
@@ -503,6 +524,33 @@ fn duas_colunas(esq: &str, dir: &str, w: usize) -> String {
     let e: String = esq.chars().take(max_esq).collect();
     let pad = w.saturating_sub(e.chars().count() + dir_len);
     format!("{e}{}{dir}", " ".repeat(pad))
+}
+
+fn quebrar(texto: &str, largura: usize) -> Vec<String> {
+    let limpo: String = texto
+        .chars()
+        .filter(|c| !c.is_control() || c.is_whitespace())
+        .collect();
+    let mut linhas = Vec::new();
+    let mut linha = String::new();
+    for palavra in limpo.split_whitespace() {
+        if !linha.is_empty() && linha.chars().count() + 1 + palavra.chars().count() > largura {
+            linhas.push(std::mem::take(&mut linha));
+        }
+        if !linha.is_empty() {
+            linha.push(' ');
+        }
+        for c in palavra.chars() {
+            if linha.chars().count() == largura {
+                linhas.push(std::mem::take(&mut linha));
+            }
+            linha.push(c);
+        }
+    }
+    if !linha.is_empty() {
+        linhas.push(linha);
+    }
+    linhas
 }
 
 /// Translitera pt-BR para ASCII (ESC/POS em CP437/codepage padrão não tem
@@ -578,11 +626,15 @@ pub fn texto_do_payload_escpos(payload: &[u8]) -> String {
     if !linha.is_empty() {
         linhas_brutas.push((linha, centrada));
     }
+    let largura = linhas_brutas
+        .iter()
+        .find(|(t, c)| !c && !t.is_empty() && t.bytes().all(|b| b == b'-'))
+        .map_or_else(|| LarguraCupom::default().colunas(), |(t, _)| t.len());
     let linhas: Vec<String> = linhas_brutas
         .iter()
         .map(|(t, c)| {
             if *c && !t.is_empty() {
-                centralizar(t, LARGURA_ESCPOS)
+                centralizar(t, largura)
             } else {
                 t.clone()
             }
@@ -626,11 +678,12 @@ mod tests {
     use crate::infra::impressao::DestinoNulo;
     use std::cell::RefCell;
 
-    fn estab() -> DadosEstabelecimento {
-        DadosEstabelecimento {
+    fn estab() -> Empresa {
+        Empresa {
             nome: "MERCADO BOM PREÇO".into(),
-            doc: "00.000.000/0001-00".into(),
+            documento: "00.000.000/0001-00".into(),
             endereco: "RUA UM, 123 - CENTRO".into(),
+            ..Empresa::default()
         }
     }
 

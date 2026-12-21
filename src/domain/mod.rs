@@ -4,6 +4,7 @@
 //! inteiros, operações atômicas e idempotentes.
 
 pub mod caixa;
+pub mod config;
 pub mod devolucao;
 pub mod money;
 pub mod pagamento;

@@ -480,6 +480,10 @@ mod tests {
     }
 
     impl RepositorioVenda for FakeRepo {
+        fn config_venda(&self) -> Result<crate::domain::config::ConfigGeral, ErroRepositorio> {
+            Ok(crate::domain::config::ConfigGeral::default())
+        }
+
         fn finalizada_por_seq(
             &self,
             _estacao_id: i64,

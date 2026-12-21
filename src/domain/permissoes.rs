@@ -18,6 +18,8 @@ pub enum Perfil {
 pub enum Acao {
     AlterarPrecoItem,
     ConcederDesconto,
+    AutorizarDescontoAcimaDoTeto,
+    AlterarConfiguracoes,
     CancelarItem,
     CancelarVenda,
     RegistrarDevolucao,
