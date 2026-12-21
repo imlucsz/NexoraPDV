@@ -29,11 +29,11 @@ fn menu_vender_abre_o_pdv() {
 fn menu_indisponivel_avisa_e_fica_no_inicio() {
     let (tmp, _db) = TempDb::novo_sem_migrar();
     let mut sessao = sessao_maria(&tmp);
-    sessao.acionar_menu("cadastros.clientes");
+    sessao.acionar_menu("cadastros.fornecedores");
     assert_eq!(sessao.tela(), TelaSessao::Inicio);
     assert_eq!(
         sessao.aviso(),
-        "Clientes ainda não está disponível nesta versão."
+        "Fornecedores ainda não está disponível nesta versão."
     );
 }
 

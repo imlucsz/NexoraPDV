@@ -43,8 +43,7 @@ fn cliente_de_row(r: &Row) -> rusqlite::Result<Cliente> {
             apelido: r.get(3)?,
             documento: r.get(4)?,
             registro: r.get(5)?,
-            nascimento: nascimento_txt
-                .and_then(|t| NaiveDate::parse_from_str(&t, "%Y-%m-%d").ok()),
+            nascimento: nascimento_txt.and_then(|t| NaiveDate::parse_from_str(&t, "%Y-%m-%d").ok()),
             endereco: r.get(7)?,
             numero: r.get(8)?,
             bairro: r.get(9)?,
@@ -63,7 +62,10 @@ fn cliente_de_row(r: &Row) -> rusqlite::Result<Cliente> {
             observacoes: r.get(22)?,
         },
         ativo: r.get::<_, i64>(23)? == 1,
-        criado_em: Utc.timestamp_opt(criado_em, 0).single().unwrap_or_else(Utc::now),
+        criado_em: Utc
+            .timestamp_opt(criado_em, 0)
+            .single()
+            .unwrap_or_else(Utc::now),
     })
 }
 
@@ -177,10 +179,10 @@ fn like_escape(termo: &str) -> String {
 /// Já existe outbox desta operação? Devolve o cliente gravado da vez
 /// passada (o payload do outbox é o dado de sincronismo e o carrega
 /// completo) — reenvio não escreve de novo.
-fn repeticao<'a>(
+fn repeticao(
     conn: &Connection,
     ctx: &OpContexto,
-    tipos: &[&'a str],
+    tipos: &[&str],
 ) -> Result<Option<Cliente>, ErroRepositorio> {
     let op = ctx.op_uuid.to_string();
     for tipo in tipos {
@@ -259,8 +261,7 @@ impl RepositorioCliente for Db {
                        args: Vec<Box<dyn rusqlite::types::ToSql>>|
          -> Result<Vec<Cliente>, ErroRepositorio> {
             let mut stmt = conn.prepare(sql).map_err(infra)?;
-            let refs: Vec<&dyn rusqlite::types::ToSql> =
-                args.iter().map(|p| &**p).collect();
+            let refs: Vec<&dyn rusqlite::types::ToSql> = args.iter().map(|p| &**p).collect();
             let linhas = stmt
                 .query_map(rusqlite::params_from_iter(refs), cliente_de_row)
                 .map_err(infra)?;
@@ -385,7 +386,8 @@ impl RepositorioCliente for Db {
         )
         .map_err(infra)?;
         let id = tx.last_insert_rowid();
-        let cliente = ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-gravado não lido"))?;
+        let cliente =
+            ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-gravado não lido"))?;
         let audit = json!({"campos": campos_preenchidos(&cliente.dados)});
         audit_e_outbox(
             &tx,
@@ -470,9 +472,12 @@ impl RepositorioCliente for Db {
             ],
         )
         .map_err(infra)?;
-        let cliente = ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-alterado não lido"))?;
+        let cliente =
+            ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-alterado não lido"))?;
         let uuid: String = tx
-            .query_row("SELECT uuid FROM clientes WHERE id = ?1", [id], |r| r.get(0))
+            .query_row("SELECT uuid FROM clientes WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
             .map_err(infra)?;
         let audit = json!({"campos": campos_diferentes(&atual.dados, dados)});
         audit_e_outbox(
@@ -518,12 +523,23 @@ impl RepositorioCliente for Db {
             params![id, ativo as i64, agora],
         )
         .map_err(infra)?;
-        let cliente = ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-alterado não lido"))?;
+        let cliente =
+            ler_por_id(&tx, id)?.ok_or_else(|| infra("cliente recém-alterado não lido"))?;
         let uuid: String = tx
-            .query_row("SELECT uuid FROM clientes WHERE id = ?1", [id], |r| r.get(0))
+            .query_row("SELECT uuid FROM clientes WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
             .map_err(infra)?;
         let audit = json!({"campos": ["ativo"]});
-        audit_e_outbox(&tx, ctx, evento, id, audit, envelope(&cliente, &uuid), agora)?;
+        audit_e_outbox(
+            &tx,
+            ctx,
+            evento,
+            id,
+            audit,
+            envelope(&cliente, &uuid),
+            agora,
+        )?;
         tx.commit().map_err(infra)?;
         Ok(GravacaoCliente::Gravado(cliente))
     }

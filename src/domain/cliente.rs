@@ -59,8 +59,8 @@ impl TipoPessoa {
 /// Siglas das 27 unidades federativas — o formulário oferece esta
 /// lista (mais o vazio) e a validação confere contra ela.
 pub const UFS: &[&str] = &[
-    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB",
-    "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE",
+    "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
 ];
 
 /// O que o formulário preenche — textos crus; a gravação passa por
@@ -152,11 +152,7 @@ impl DadosCliente {
         ] {
             *s = s.trim().to_string();
         }
-        d.documento = d
-            .documento
-            .chars()
-            .filter(|c| c.is_ascii_digit())
-            .collect();
+        d.documento = d.documento.chars().filter(|c| c.is_ascii_digit()).collect();
         d.cep = d.cep.chars().filter(|c| c.is_ascii_digit()).collect();
         d.uf = d.uf.trim().to_uppercase();
 
@@ -225,18 +221,8 @@ pub fn cpf_valido(s: &str) -> bool {
     if ds.len() != 11 || repetido(&ds) {
         return false;
     }
-    let dv1 = (0..9)
-        .map(|i| ds[i] as usize * (10 - i))
-        .sum::<usize>()
-        * 10
-        % 11
-        % 10;
-    let dv2 = (0..10)
-        .map(|i| ds[i] as usize * (11 - i))
-        .sum::<usize>()
-        * 10
-        % 11
-        % 10;
+    let dv1 = (0..9).map(|i| ds[i] as usize * (10 - i)).sum::<usize>() * 10 % 11 % 10;
+    let dv2 = (0..10).map(|i| ds[i] as usize * (11 - i)).sum::<usize>() * 10 % 11 % 10;
     ds[9] as usize == dv1 && ds[10] as usize == dv2
 }
 

@@ -153,10 +153,7 @@ impl CamposClientes {
             match NaiveDate::parse_from_str(self.nascimento.trim(), "%d/%m/%Y") {
                 Ok(d) => Some(d),
                 Err(_) => {
-                    return Err((
-                        "nascimento".into(),
-                        "Data inválida. Use dd/mm/aaaa.".into(),
-                    ))
+                    return Err(("nascimento".into(), "Data inválida. Use dd/mm/aaaa.".into()))
                 }
             }
         };
@@ -584,9 +581,7 @@ impl Sessao {
                         },
                         e.to_string(),
                     ),
-                    clientes::ErroCliente::DocumentoDuplicado => {
-                        ("documento", e.to_string())
-                    }
+                    clientes::ErroCliente::DocumentoDuplicado => ("documento", e.to_string()),
                     _ => ("", e.to_string()),
                 };
                 let f = self.clientes.form.as_mut().expect("form aberto");
@@ -756,7 +751,9 @@ impl Sessao {
             } else {
                 "Cliente — alteração".to_string()
             },
-            codigo: f.id.map_or_else(|| "novo".to_string(), |i| format!("{i:05}")),
+            codigo: f
+                .id
+                .map_or_else(|| "novo".to_string(), |i| format!("{i:05}")),
             somente_leitura: f.somente_leitura,
             campos: f.campos.clone(),
             erro: f.erro.clone(),

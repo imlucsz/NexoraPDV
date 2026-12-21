@@ -54,6 +54,7 @@ pub trait RepositorioCliente {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum GravacaoCliente {
     Gravado(Cliente),
     DocumentoDuplicado,

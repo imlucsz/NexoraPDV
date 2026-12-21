@@ -532,9 +532,10 @@ fn caso09_seed_2x_idempotente_e_preserva_produtos_do_teste() {
     produto(&db, 900, "TESTE001", "PRODUTO DO TESTE", 123, 7_000, true);
 
     let n1 = seed_demo(&mut db).unwrap();
-    assert_eq!(n1, 5 + 2); // 5 produtos + 2 usuários
+    assert_eq!(n1, 5 + 2 + 3); // 5 produtos + 2 usuários + 3 clientes
     assert_eq!(conta(&db, "produtos"), 6);
     assert_eq!(conta(&db, "usuarios"), 2);
+    assert_eq!(conta(&db, "clientes"), 3);
 
     // Hash da maria gravado — o re-seed não pode regravar nem re-hashear.
     let hash_antes = sql_txt(

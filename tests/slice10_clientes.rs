@@ -5,9 +5,7 @@
 mod common;
 
 use common::*;
-use nexora_app::app::clientes::{
-    self, ErroCliente, RepositorioCliente,
-};
+use nexora_app::app::clientes::{self, ErroCliente, RepositorioCliente};
 use nexora_app::app::sessao::{Sessao, TelaSessao};
 use nexora_app::app::venda_service::Autorizacao;
 use nexora_app::domain::cliente::{DadosCliente, TipoPessoa};
@@ -60,7 +58,7 @@ fn conta(db: &nexora_app::infra::db::Db, sql: &str) -> i64 {
 #[test]
 fn cadastra_com_todos_os_campos_e_rele_igual() {
     let (tmp, mut db) = TempDb::novo();
-        let cliente = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    let cliente = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     assert!(cliente.id > 0);
     assert!(cliente.ativo);
     drop(db);
@@ -98,7 +96,7 @@ fn cadastra_com_todos_os_campos_e_rele_igual() {
 #[test]
 fn busca_por_varios_campos_e_curingas_literais() {
     let (_tmp, mut db) = TempDb::novo();
-        clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     let mut bruno = DadosCliente {
         nome: "Bruno Lima".into(),
         apelido: "100%confianca".into(),
@@ -120,7 +118,7 @@ fn busca_por_varios_campos_e_curingas_literais() {
     assert_eq!(acha(&mut db, "SOUZA"), vec!["Ana Souza"]); // sem maiúsculas
     assert_eq!(acha(&mut db, "confianca"), vec!["Bruno Lima"]); // apelido
     assert_eq!(acha(&mut db, "5555"), vec!["Bruno Lima"]); // telefone
-    // documento com e sem máscara — os dígitos do termo acham os dígitos gravados
+                                                           // documento com e sem máscara — os dígitos do termo acham os dígitos gravados
     assert_eq!(acha(&mut db, "529.982"), vec!["Ana Souza"]);
     assert_eq!(acha(&mut db, "529982"), vec!["Ana Souza"]);
     assert_eq!(acha(&mut db, "11144477735"), vec!["Bruno Lima"]);
@@ -139,7 +137,7 @@ fn busca_por_varios_campos_e_curingas_literais() {
 #[test]
 fn documento_duplicado_recusado_e_vazios_convivem() {
     let (_tmp, mut db) = TempDb::novo();
-        clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     let clone = DadosCliente {
         nome: "Outra Pessoa".into(),
         documento: "52998224725".into(),
@@ -165,11 +163,14 @@ fn documento_duplicado_recusado_e_vazios_convivem() {
 #[test]
 fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
     let (_tmp, mut db) = TempDb::novo();
-    
+
     // consulta livre, sem autorização e sem auditoria
     clientes::consultar(&mut db, &caixa(), "", false).unwrap();
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento LIKE 'autorizacao.%'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento LIKE 'autorizacao.%'"
+        ),
         0
     );
 
@@ -178,7 +179,10 @@ fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
     assert!(matches!(r, Err(ErroCliente::NaoAutorizado { .. })));
     assert_eq!(conta(&db, "SELECT COUNT(*) FROM clientes"), 0);
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.negada'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.negada'"
+        ),
         1
     );
 
@@ -189,7 +193,10 @@ fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
     };
     let c = clientes::cadastrar(&mut db, &caixa(), dados_ana(), Some(&auth)).unwrap();
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.concedida'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.concedida'"
+        ),
         1
     );
 
@@ -204,7 +211,10 @@ fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
     clientes::alterar(&mut db, &caixa(), c.id, alteracao, Some(&auth)).unwrap();
     clientes::definir_ativo(&mut db, &caixa(), c.id, false, Some(&auth)).unwrap();
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.concedida'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.concedida'"
+        ),
         3
     );
 }
@@ -215,14 +225,17 @@ fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
 #[test]
 fn dados_invalidos_do_caixa_nao_geram_auditoria_de_autorizacao() {
     let (_tmp, mut db) = TempDb::novo();
-        let invalido = DadosCliente {
+    let invalido = DadosCliente {
         nome: "A".into(), // curto demais
         ..DadosCliente::default()
     };
     let r = clientes::cadastrar(&mut db, &caixa(), invalido, None);
     assert!(matches!(r, Err(ErroCliente::Cliente(_))));
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento LIKE 'autorizacao.%'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento LIKE 'autorizacao.%'"
+        ),
         0
     );
 }
@@ -233,7 +246,7 @@ fn dados_invalidos_do_caixa_nao_geram_auditoria_de_autorizacao() {
 #[test]
 fn audit_de_cadastro_e_alteracao_sem_dados_pessoais() {
     let (_tmp, mut db) = TempDb::novo();
-        let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     let mut alteracao = c.dados.clone();
     alteracao.telefone = "(11) 7777-8888".into();
     clientes::alterar(&mut db, &gerente(), c.id, alteracao, None).unwrap();
@@ -246,9 +259,7 @@ fn audit_de_cadastro_e_alteracao_sem_dados_pessoais() {
         )
         .unwrap();
     let linhas: Vec<(String, String, String, String)> = q
-        .query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
@@ -277,7 +288,7 @@ fn audit_de_cadastro_e_alteracao_sem_dados_pessoais() {
 #[test]
 fn alterar_sem_diferenca_nao_grava_nada() {
     let (_tmp, mut db) = TempDb::novo();
-        let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     let antes_audit = conta(&db, "SELECT COUNT(*) FROM audit_log");
     let antes_outbox = conta(&db, "SELECT COUNT(*) FROM outbox");
 
@@ -288,7 +299,10 @@ fn alterar_sem_diferenca_nao_grava_nada() {
     let mut mudou = c.dados.clone();
     mudou.bairro = "Bela Vista".into();
     clientes::alterar(&mut db, &gerente(), c.id, mudou, None).unwrap();
-    assert_eq!(conta(&db, "SELECT COUNT(*) FROM audit_log"), antes_audit + 1);
+    assert_eq!(
+        conta(&db, "SELECT COUNT(*) FROM audit_log"),
+        antes_audit + 1
+    );
     assert_eq!(conta(&db, "SELECT COUNT(*) FROM outbox"), antes_outbox + 1);
     let payload: String = db
         .conn()
@@ -298,7 +312,10 @@ fn alterar_sem_diferenca_nao_grava_nada() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&payload).unwrap()["campos"], serde_json::json!(["bairro"]));
+    assert_eq!(
+        serde_json::from_str::<Value>(&payload).unwrap()["campos"],
+        serde_json::json!(["bairro"])
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -307,26 +324,36 @@ fn alterar_sem_diferenca_nao_grava_nada() {
 #[test]
 fn inativar_e_reativar() {
     let (_tmp, mut db) = TempDb::novo();
-        let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
+    let c = clientes::cadastrar(&mut db, &gerente(), dados_ana(), None).unwrap();
     assert_eq!(db.total_clientes().unwrap(), 1);
 
     clientes::definir_ativo(&mut db, &gerente(), c.id, false, None).unwrap();
     assert_eq!(db.total_clientes().unwrap(), 0);
-    assert!(clientes::consultar(&mut db, &gerente(), "", false).unwrap().is_empty());
+    assert!(clientes::consultar(&mut db, &gerente(), "", false)
+        .unwrap()
+        .is_empty());
     assert_eq!(
-        clientes::consultar(&mut db, &gerente(), "", true).unwrap().len(),
+        clientes::consultar(&mut db, &gerente(), "", true)
+            .unwrap()
+            .len(),
         1
     );
     // evento de inativação auditado
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.inativado'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.inativado'"
+        ),
         1
     );
 
     clientes::definir_ativo(&mut db, &gerente(), c.id, true, None).unwrap();
     assert_eq!(db.total_clientes().unwrap(), 1);
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.reativado'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.reativado'"
+        ),
         1
     );
 }
@@ -345,11 +372,17 @@ fn mesmo_op_uuid_nao_duplica() {
     assert_eq!(c1.id, c2.id);
     assert_eq!(conta(&db, "SELECT COUNT(*) FROM clientes"), 1);
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.cadastrado'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'cliente.cadastrado'"
+        ),
         1
     );
     assert_eq!(
-        conta(&db, "SELECT COUNT(*) FROM outbox WHERE tipo = 'cliente.cadastrado'"),
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM outbox WHERE tipo = 'cliente.cadastrado'"
+        ),
         1
     );
 }
@@ -466,9 +499,11 @@ fn migracao_da_versao_6_preserva_dados() {
     assert_eq!(db.migrar().unwrap(), 7);
     let desc: String = db
         .conn()
-        .query_row("SELECT descricao FROM produtos WHERE codigo = '1'", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT descricao FROM produtos WHERE codigo = '1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(desc, "PRODUTO ANTERIOR");
     let tabela: i64 = db

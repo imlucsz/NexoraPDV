@@ -47,16 +47,50 @@ const USUARIOS_DEMO: &[(&str, &str, &str, &str)] = &[
     ("gerente", "Gerente", "9999", "GERENTE"),
 ];
 
-/// Clientes demo — (tipo, nome, apelido, documento, telefone, cidade/uf,
-/// limite_centavos). Documentos com dígitos verificadores VÁLIDOS (a tela
+/// Clientes demo. Documentos com dígitos verificadores VÁLIDOS (a tela
 /// de busca por documento depende disso) e dados evidentemente fictícios.
-const CLIENTES_DEMO: &[(&str, &str, &str, &str, &str, &str, &str, i64)] = &[
-    ("PF", "Ana Souza (demonstração)", "Ana", "52998224725", "(11) 0000-0001",
-     "São Paulo", "SP", 50_000),
-    ("PF", "Bruno Lima (demonstração)", "Bruno", "11144477735", "(11) 0000-0002",
-     "São Paulo", "SP", 0),
-    ("PJ", "Padaria Trigo Fictício Ltda (demonstração)", "Padaria Trigo",
-     "11222333000181", "(11) 0000-0003", "São Paulo", "SP", 200_000),
+struct ClienteDemo {
+    tipo: &'static str,
+    nome: &'static str,
+    apelido: &'static str,
+    documento: &'static str,
+    telefone: &'static str,
+    cidade: &'static str,
+    uf: &'static str,
+    limite: i64,
+}
+
+const CLIENTES_DEMO: &[ClienteDemo] = &[
+    ClienteDemo {
+        tipo: "PF",
+        nome: "Ana Souza (demonstração)",
+        apelido: "Ana",
+        documento: "52998224725",
+        telefone: "(11) 0000-0001",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 50_000,
+    },
+    ClienteDemo {
+        tipo: "PF",
+        nome: "Bruno Lima (demonstração)",
+        apelido: "Bruno",
+        documento: "11144477735",
+        telefone: "(11) 0000-0002",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 0,
+    },
+    ClienteDemo {
+        tipo: "PJ",
+        nome: "Padaria Trigo Fictício Ltda (demonstração)",
+        apelido: "Padaria Trigo",
+        documento: "11222333000181",
+        telefone: "(11) 0000-0003",
+        cidade: "São Paulo",
+        uf: "SP",
+        limite: 200_000,
+    },
 ];
 
 /// Semeia produtos + usuários demo. Retorna quantas linhas foram
@@ -102,7 +136,7 @@ pub fn seed_demo(db: &mut Db) -> Result<usize, ErroSeed> {
     }
 
     let agora = chrono::Utc::now().timestamp();
-    for (tipo, nome, apelido, documento, telefone, cidade, uf, limite) in CLIENTES_DEMO {
+    for c in CLIENTES_DEMO {
         inseridos += db
             .conn()
             .execute(
@@ -112,14 +146,14 @@ pub fn seed_demo(db: &mut Db) -> Result<usize, ErroSeed> {
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
-                    tipo,
-                    nome,
-                    apelido,
-                    documento,
-                    telefone,
-                    cidade,
-                    uf,
-                    limite,
+                    c.tipo,
+                    c.nome,
+                    c.apelido,
+                    c.documento,
+                    c.telefone,
+                    c.cidade,
+                    c.uf,
+                    c.limite,
                     agora
                 ],
             )

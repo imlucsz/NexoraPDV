@@ -485,8 +485,9 @@ mod tests {
         teclas.dedup();
         assert_eq!(teclas.len(), 7);
         assert_eq!(ms.iter().filter(|m| m.tecla.is_empty()).count(), 2);
-        assert_eq!(ms.iter().filter(|m| m.disponivel).count(), 2);
+        assert_eq!(ms.iter().filter(|m| m.disponivel).count(), 3);
         assert!(ms[0].disponivel);
+        assert!(ms[5].disponivel);
         assert!(ms[8].disponivel);
     }
     // ---------- catálogo de menus (slice 04) ----------
@@ -587,9 +588,6 @@ mod tests {
             .filter(|i| !i.atalho.is_empty())
             .map(|i| (i.id, i.atalho))
             .collect();
-        assert_eq!(
-            com_atalho,
-            vec![("vendas.vender", "F2")]
-        );
+        assert_eq!(com_atalho, vec![("vendas.vender", "F2")]);
     }
 }
