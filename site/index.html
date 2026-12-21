@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXORA PDV — venda sem parar</title>
+<meta name="description" content="Ponto de venda para o pequeno varejo. Funciona sem internet, fecha o caixa por turno e faz crediário com centavo exato.">
+<link rel="stylesheet" href="font.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="menu.css">
+<link rel="stylesheet" href="opening.css">
+<link rel="stylesheet" href="body.css">
+</head>
+<body>
+
+<!-- ===== 1. Opening — imprint: the tool leaves its mark ===== -->
+<section class="ts-imprint" id="top">
+  <nav class="menu" data-ts-menu>
+    <a rel="home" href="#top" data-ts-home>NEXORA<span class="nav-pdv">PDV</span></a>
+    <a href="#funcionalidades">Funcionalidades</a>
+    <a href="#comecar">Como começar</a>
+    <a href="#faq">Dúvidas</a>
+    <a href="https://wa.me/5511949449900?text=Ol%C3%A1%21%20Vim%20pelo%20site%20e%20quero%20conhecer%20o%20NEXORA%20PDV." data-ts-keep target="_blank" rel="noopener">WhatsApp</a>
+  </nav>
+
+  <h1 class="title">Venda sem parar.</h1>
+
+  <div class="work">
+    <!-- tool of the trade: hand scanner, two-color (paper + beam violet) -->
+    <svg viewBox="0 0 160 160" role="img" aria-label="Leitor de código de barras" fill="none">
+      <g stroke="var(--paper)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="88" y="14" width="56" height="36" rx="8"/>
+        <path d="M96 50 L84 96 q-3 10 8 12 l16 3 q11 2 12 -9 l4 -34"/>
+      </g>
+      <g stroke="var(--mark)" stroke-width="5" stroke-linecap="round" class="beam">
+        <path d="M60 30 L82 34"/>
+        <path d="M56 46 L80 44"/>
+        <path d="M60 62 L82 54"/>
+      </g>
+    </svg>
+  </div>
+
+  <p class="context">Ponto de venda para o pequeno varejo. Cada estação tem o próprio banco de dados: se a rede cair, o caixa continua&nbsp;vendendo.</p>
+
+  <div class="other">
+    <img src="assets/n-mark.apng" alt="Marca NEXORA em pixel art 3D girando" width="200" height="138">
+  </div>
+
+  <div class="action">
+    <a class="ts-button ts-wa" href="https://wa.me/5511949449900?text=Ol%C3%A1%21%20Vim%20pelo%20site%20e%20quero%20conhecer%20o%20NEXORA%20PDV." target="_blank" rel="noopener"><svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.6 0l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.6-.1 1.2Z"/></svg>Falar no WhatsApp</a>
+    <a class="ts-ghost" href="#funcionalidades">Ver o que ele faz</a>
+  </div>
+</section>
+
+<!-- ===== 1b. Funcionalidades: quick-scan grid ===== -->
+<section class="blk blk-feat" id="funcionalidades">
+  <h2 class="ts-title">O que o NEXORA faz.</h2>
+  <ul class="feat-grid">
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v10H4z"/><path d="M8 11h2M12 11h4M8 14h8"/></svg><h3>Frente de caixa</h3><p>Venda por código de barras, quantidade e desconto, tudo no teclado.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg><h3>Pagamento misto e troco</h3><p>Dinheiro, cartão e crediário na mesma venda, com o troco calculado.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg><h3>Crediário</h3><p>Parcelas com centavo exato, baixa de parcela e saldo por cliente.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5z"/><path d="M3 8v8l9 5 9-5V8"/></svg><h3>Controle de estoque</h3><p>Baixa automática na venda, volta na devolução, alerta de estoque mínimo.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/></svg><h3>Abertura e fechamento de caixa</h3><p>Troco inicial, sangria, aporte e fechamento com o valor contado.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><h3>Devolução e vale-troco</h3><p>Total ou por item, com motivo, operador e estorno no lugar certo.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><h3>Clientes</h3><p>Cadastro, histórico de compras e o que cada um ainda deve.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/></svg><h3>Usuários e permissões</h3><p>Caixa, gerente e administrador, cada um com o que pode fazer.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="4" width="7" height="6" rx="1"/><rect x="8.5" y="15" width="7" height="6" rx="1"/><path d="M6.5 10v2.5h11V10M12 12.5V15"/></svg><h3>Vários caixas em rede</h3><p>Cada estação numera as próprias vendas e acerta com as outras.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><path d="M3 3l18 18"/></svg><h3>Funciona sem internet</h3><p>Os dados ficam no seu computador. Caiu a rede, o caixa segue.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><h3>Cupom não fiscal</h3><p>Comprovante na impressora térmica de 80mm ou 58mm.</p></li>
+    <li class="feat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><h3>Relatórios</h3><p>Vendas, lucro, caixa por turno e por forma de pagamento.</p></li>
+  </ul>
+</section>
+
+<!-- ===== 2. Offline-first ===== -->
+<section class="blk blk-offline">
+  <h2 class="ts-title">A internet caiu.<br>O caixa, não.</h2>
+  <div class="cols">
+    <p>Cada estação guarda uma cópia completa dos dados e anota cada venda numa fila local. Sem rede, tudo continua: vender, parcelar, abrir e fechar turno.</p>
+    <p class="apoio">Quando a rede volta, as estações acertam entre si o que aconteceu. Se uma máquina quebrar, a outra tem tudo.</p>
+  </div>
+</section>
+
+<!-- ===== 3. Sale flow — the PDV itself ===== -->
+<section class="blk blk-sale">
+  <h2 class="ts-title">Três toques, venda feita.</h2>
+  <div class="pdv-mock" role="img" aria-label="Exemplo de venda no PDV">
+    <div class="pdv-row"><span class="k">bipe</span><span class="desc">COCA COLA 2L</span><span class="val">8,99</span></div>
+    <div class="pdv-row"><span class="k">bipe</span><span class="desc">GUARANÁ 2L ×2</span><span class="val">15,00</span></div>
+    <div class="pdv-row"><span class="k">F1</span><span class="desc">dinheiro</span><span class="val">30,00</span></div>
+    <div class="pdv-total"><span>TOTAL</span><span class="val">23,99</span></div>
+    <div class="pdv-row troco"><span class="k"></span><span class="desc">troco</span><span class="val">6,01</span></div>
+  </div>
+  <p class="cap">Código de barras, quantidade, desconto por item, pagamento misto, troco — tudo no teclado, sem tirar a mão.</p>
+</section>
+
+<!-- ===== 4. Crediário ===== -->
+<section class="blk blk-crediario">
+  <h2 class="ts-title">Crediário com centavo exato.</h2>
+  <div class="split">
+    <div class="parcelas">
+      <div class="pl-head">R$ 8,99 ÷ 3</div>
+      <div class="pl-row"><span>1/3</span><span class="val">3,01</span></div>
+      <div class="pl-row"><span>2/3</span><span class="val">2,99</span></div>
+      <div class="pl-row"><span>3/3</span><span class="val">2,99</span></div>
+      <div class="pl-sum"><span>soma</span><span class="val">8,99</span></div>
+    </div>
+    <p>Sistemas que arredondam cada parcela para cima cobram o cliente um centavo a mais, e a conta nunca fecha com a venda. O NEXORA divide ao centavo: o resto fica na primeira parcela, a soma é sempre exata.</p>
+  </div>
+</section>
+
+<!-- ===== 5. Caixa por turno ===== -->
+<section class="blk blk-turno">
+  <h2 class="ts-title">O turno fecha com a gaveta contada.</h2>
+  <div class="cols">
+    <p>Abertura com troco inicial, aportes e sangrias registrados por operação. No fechamento, o sistema mostra o saldo calculado <em>e exige o valor contado</em>.</p>
+    <p class="apoio">Sobrou R$ 0,48? Faltou? A diferença fica registrada com quem fechou e quando, não some num relatório genérico.</p>
+  </div>
+</section>
+
+<!-- ===== 6. Devolução — big-statement variant to break the cadence ===== -->
+<section class="blk blk-devol blk-big">
+  <p class="big-line">Devolução <em>não</em> é gambiarra.</p>
+  <div class="cols">
+    <p>Total ou por item, com motivo e operador. O estoque volta, o estorno sai pelo caminho certo: dinheiro, vale-troco ou abatimento do crediário.</p>
+    <p class="apoio">Cada devolução deixa trilha na venda original. Nada de ajuste invisível direto no banco.</p>
+  </div>
+</section>
+
+<!-- ===== 7. Multi-estação ===== -->
+<section class="blk blk-multi">
+  <h2 class="ts-title">Dois caixas, uma loja.</h2>
+  <div class="cols">
+    <p>Cada estação numera as próprias vendas (<code>01-000042</code>, <code>02-000007</code>) e acerta com a máquina principal quando a rede permite.</p>
+    <p class="apoio">Sem servidor na nuvem, sem mensalidade de infraestrutura: a loja é a rede.</p>
+  </div>
+</section>
+
+<!-- ===== 8. Perfis ===== -->
+<section class="blk blk-perfis">
+  <h2 class="ts-title">Cada um no seu caixa.</h2>
+  <ul class="perfis">
+    <li><strong>Caixa</strong><span>vende, dá desconto, cancela item, consulta cadastros</span></li>
+    <li><strong>Gerente</strong><span>sangria, devolução, estoque, relatórios financeiros</span></li>
+    <li><strong>Administrador</strong><span>usuários, permissões, configuração de rede</span></li>
+  </ul>
+  <p class="cap">Operação sensível pede autorização — não basta estar logado.</p>
+</section>
+
+<!-- ===== 8a. Como começar ===== -->
+<section class="blk blk-steps" id="comecar">
+  <h2 class="ts-title">Como começar.</h2>
+  <ol class="steps">
+    <li><span class="n">1</span><h3>Chama no WhatsApp</h3><p>Conta como é a sua loja: quantos caixas, o que vende, se tem crediário.</p></li>
+    <li><span class="n">2</span><h3>Instala no computador</h3><p>Um programa para Windows, sem navegador e sem servidor na nuvem. A gente ajuda na instalação.</p></li>
+    <li><span class="n">3</span><h3>Cadastra os produtos</h3><p>Nome, código de barras, preço e estoque. Cada funcionário entra com o próprio perfil.</p></li>
+    <li><span class="n">4</span><h3>Abre o caixa e vende</h3><p>Troco inicial, bipe, F1 dinheiro. No fim do dia, fecha o turno com a gaveta contada.</p></li>
+  </ol>
+</section>
+
+<!-- ===== 8c. Segmentos ===== -->
+<section class="blk blk-seg">
+  <h2 class="ts-title ts-title-md">Feito para o balcão do bairro.</h2>
+  <ul class="chips">
+    <li>Mercearias e mini mercados</li>
+    <li>Padarias e cafeterias</li>
+    <li>Lanchonetes</li>
+    <li>Lojas de roupas</li>
+    <li>Calçados</li>
+    <li>Cosméticos e perfumaria</li>
+    <li>Pet shops</li>
+    <li>Materiais de construção</li>
+    <li>Autopeças</li>
+    <li>Papelarias</li>
+    <li>Lojas de celulares</li>
+    <li>Adegas e distribuidoras</li>
+  </ul>
+  <p class="cap">Seu ramo não está aqui? Se vende no balcão, provavelmente serve. Pergunta no WhatsApp.</p>
+</section>
+
+<!-- ===== 8d. Requisitos ===== -->
+<section class="blk blk-req">
+  <h2 class="ts-title ts-title-md">O que você precisa.</h2>
+  <ul class="perfis req">
+    <li><strong>Computador</strong><span>Windows 10 ou 11, 64 bits. Notebook serve. Não é aplicativo de celular.</span></li>
+    <li><strong>Rede</strong><span>Quantos caixas quiser na mesma rede. Se ela cair, cada um continua vendendo.</span></li>
+    <li><strong>Impressora</strong><span>Térmica não fiscal de 80mm ou 58mm, com a gaveta de dinheiro ligada nela.</span></li>
+  </ul>
+</section>
+
+<!-- ===== 8e. FAQ ===== -->
+<section class="blk blk-faq" id="faq">
+  <h2 class="ts-title ts-title-md">Perguntas frequentes.</h2>
+  <div class="faq">
+    <details><summary>Ele emite nota fiscal?</summary><p>Ainda não. Hoje o NEXORA imprime cupom <strong>não fiscal</strong>. NFC-e está no plano de desenvolvimento.</p></details>
+    <details><summary>Aceita Pix?</summary><p>Você registra a venda como Pix. O QR Code automático ainda está em desenvolvimento.</p></details>
+    <details><summary>Quanto custa?</summary><p>Estamos fechando o primeiro grupo de lojas parceiras. As condições são passadas pelo WhatsApp.</p></details>
+    <details><summary>Funciona sem internet?</summary><p>Sim. Os dados ficam no computador da loja. Não precisa de internet para vender, parcelar ou fechar o caixa.</p></details>
+    <details><summary>Posso usar em mais de um computador?</summary><p>Sim. Cada caixa tem uma cópia dos dados e numera as próprias vendas, então dois caixas nunca geram o mesmo número.</p></details>
+    <details><summary>Já uso outro sistema. Perco meus dados?</summary><p>A importação de produtos, clientes e contas em aberto a partir de planilhas está sendo preparada. Fale com a gente antes de migrar.</p></details>
+    <details><summary>Funciona no celular?</summary><p>Não. É um programa para Windows, feito para o computador do caixa.</p></details>
+  </div>
+</section>
+
+<!-- ===== 9. CTA: WhatsApp first, form composes the message ===== -->
+<section class="blk blk-cta" id="cta">
+  <h2 class="ts-title">Bora testar na sua loja?</h2>
+  <p>Estamos montando o primeiro grupo de lojas parceiras. Responde três coisas e a mensagem já sai pronta no WhatsApp.</p>
+
+  <form id="waitlist" class="wl" novalidate>
+    <div class="wl-row">
+      <label for="wl-nome">Seu nome</label>
+      <input id="wl-nome" name="nome" type="text" autocomplete="name" required>
+    </div>
+    <div class="wl-row">
+      <label for="wl-loja">Nome da loja e cidade</label>
+      <input id="wl-loja" name="loja" type="text" placeholder="Mercearia da Lúcia, Osasco">
+    </div>
+    <div class="wl-row">
+      <label for="wl-caixas">Como é o balcão?</label>
+      <input id="wl-caixas" name="caixas" type="text" placeholder="1 caixa, crediário, 2 funcionárias">
+    </div>
+    <button class="ts-button ts-wa" type="submit"><svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.6 0l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.6-.1 1.2Z"/></svg>Enviar pelo WhatsApp</button>
+    <p class="wl-hint" id="wl-hint" role="status"></p>
+  </form>
+
+  <p class="wl-direct">Prefere só chamar? <a href="https://wa.me/5511949449900?text=Ol%C3%A1%21%20Vim%20pelo%20site%20e%20quero%20conhecer%20o%20NEXORA%20PDV." target="_blank" rel="noopener">(11) 94944-9900</a></p>
+</section>
+
+<footer class="foot">
+  <div class="foot-brand"><strong>NEXORA PDV</strong><span>Ponto de venda para Windows que não depende da nuvem. Feito no Brasil.</span></div>
+  <nav class="foot-col" aria-label="Rodapé"><h4>Navegação</h4><a href="#funcionalidades">Funcionalidades</a><a href="#comecar">Como começar</a><a href="#faq">Perguntas frequentes</a></nav>
+  <div class="foot-col"><h4>Atendimento</h4><a href="https://wa.me/5511949449900?text=Ol%C3%A1%21%20Vim%20pelo%20site%20e%20quero%20conhecer%20o%20NEXORA%20PDV." target="_blank" rel="noopener">WhatsApp (11) 94944-9900</a><span>Instalação e ativação</span></div>
+</footer>
+
+<a class="wa-float" href="https://wa.me/5511949449900?text=Ol%C3%A1%21%20Vim%20pelo%20site%20e%20quero%20conhecer%20o%20NEXORA%20PDV." target="_blank" rel="noopener" aria-label="Falar no WhatsApp"><svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.6 0l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.6-.1 1.2Z"/></svg></a>
+
+<script src="menu.js" defer></script>
+<script>
+(function () {
+  var PHONE = '5511949449900';
+  var form = document.getElementById('waitlist');
+  var hint = document.getElementById('wl-hint');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    var v = function (n) { return form[n].value.trim(); };
+    var msg = 'Olá! Vim pelo site e quero testar o NEXORA PDV.\n\nNome: ' + v('nome') +
+      (v('loja') ? '\nLoja: ' + v('loja') : '') +
+      (v('caixas') ? '\nBalcão: ' + v('caixas') : '');
+    window.open('https://wa.me/' + PHONE + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+    hint.textContent = 'Abrimos o WhatsApp com a mensagem pronta. É só enviar.';
+  });
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.feat, .steps li').forEach(function (el, i) {
+      el.classList.add('rv'); el.style.setProperty('--d', (i % 4) * 60 + 'ms'); io.observe(el);
+    });
+  }
+})();
+</script>
+
+</body>
+</html>

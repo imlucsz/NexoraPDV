@@ -1,0 +1,394 @@
+/* NEXORA PDV landing — sections below the imprint opening.
+   Palette from design-system/nexora-pdv (violet brand mark). */
+
+:root {
+  --paper: #F4F2FF;
+  --ink: #0B0E14;
+  --mark: #7B5CFF;
+  --mark-hi: #A48DFF;
+  --slate: #1A2230;
+  --line: #2E3D52;
+  --dim: #8B98B3;
+}
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size: clamp(1rem, .9rem + .4vw, 1.2rem);
+  line-height: 1.5;
+}
+
+.ts-title { font-weight: 700; letter-spacing: -0.01em; }
+
+/* ---------- opening overrides ---------- */
+.ts-imprint { color: var(--paper); }
+.ts-imprint .menu a { color: inherit; text-decoration: none; }
+.nav-pdv {
+  font-weight: 400;
+  font-size: .55em;
+  letter-spacing: .28em;
+  margin-inline-start: .4em;
+  color: var(--mark-hi);
+  vertical-align: .18em;
+}
+.ts-imprint .beam { animation: beam 2.6s ease-in-out infinite; }
+@keyframes beam  { 0%,100% { opacity: .15 } 45%,55% { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) {
+  .ts-imprint .beam { animation: none; opacity: .8; }
+}
+/* #6B4BE0 = brand violet darkened until white text hits 4.5:1 */
+.ts-imprint > .action > .ts-button { --button-color: #6B4BE0; --button-text: #fff; }
+
+/* ---------- generic section block ---------- */
+.blk {
+  box-sizing: border-box;
+  padding: clamp(3rem, 8vw, 7rem) clamp(1.25rem, 6vw, 6rem);
+  max-inline-size: 88rem;
+  margin-inline: auto;
+}
+.blk > .ts-title {
+  margin: 0 0 clamp(1.5rem, 3.5vw, 3rem);
+  font-size: clamp(2rem, 5.4vw, 5.4rem);
+  line-height: 1.02;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: clamp(1.25rem, 3vw, 3rem);
+  font-size: clamp(1.15rem, 1.6vw, 1.55rem);
+  line-height: 1.45;
+}
+.cols p { margin: 0; max-inline-size: 42ch; }
+.apoio { color: var(--dim); }
+.cap {
+  margin: clamp(1rem, 2vw, 1.75rem) 0 0;
+  color: var(--dim);
+  font-size: clamp(1rem, 1.3vw, 1.3rem);
+  max-inline-size: 56ch;
+}
+code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: .9em;
+  color: var(--mark-hi);
+}
+
+/* ---------- 3. PDV mock — scale change: big mono board ---------- */
+.blk-sale { text-align: start; }
+.pdv-mock {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--slate);
+  padding: clamp(1rem, 2.4vw, 2rem);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: clamp(.85rem, 2.4vw, 2rem);
+  max-inline-size: 46rem;
+}
+.pdv-row, .pdv-total {
+  display: grid;
+  grid-template-columns: 4.5ch 1fr auto;
+  gap: 1.2ch;
+  padding-block: .18em;
+  align-items: baseline;
+}
+.pdv-row .k { color: var(--mark-hi); font-size: .62em; letter-spacing: .12em; text-transform: uppercase; }
+.pdv-row .desc { min-inline-size: 0; overflow-wrap: break-word; }
+.pdv-row .val, .pdv-total .val { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pdv-total {
+  margin-block-start: .3em;
+  padding-block-start: .5em;
+  border-block-start: 1px dashed var(--line);
+  font-weight: 700;
+  font-size: 1.28em;
+}
+.pdv-total .val { color: var(--mark-hi); }
+.pdv-row.troco .desc, .pdv-row.troco .val { color: var(--mark-hi); }
+
+/* ---------- 4. crediário split table ---------- */
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: center;
+}
+.split p { margin: 0; max-inline-size: 44ch; font-size: clamp(1.1rem, 1.5vw, 1.4rem); }
+.parcelas {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(1rem, 2vw, 1.75rem);
+  font-size: clamp(1.1rem, 2vw, 1.6rem);
+  max-inline-size: 24rem;
+}
+.pl-head { color: var(--dim); font-size: .72em; letter-spacing: .1em; margin-block-end: .6em; }
+.pl-row, .pl-sum { display: flex; justify-content: space-between; padding-block: .14em; font-variant-numeric: tabular-nums; }
+.pl-sum { border-block-start: 1px dashed var(--line); margin-block-start: .4em; padding-block-start: .5em; font-weight: 700; color: var(--mark-hi); }
+
+/* ---------- 8. perfis list ---------- */
+.perfis {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: clamp(.75rem, 1.6vw, 1.25rem);
+  max-inline-size: 60rem;
+}
+.perfis li {
+  display: grid;
+  grid-template-columns: minmax(8ch, auto) 1fr;
+  gap: 1.5ch;
+  align-items: baseline;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: clamp(.75rem, 1.6vw, 1.25rem);
+  font-size: clamp(1.15rem, 2vw, 1.7rem);
+}
+.perfis strong { font-family: "Space Grotesk", "Instrument Sans", sans-serif; color: var(--mark-hi); font-weight: 600; }
+.perfis span { color: var(--paper); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .perfis li { grid-template-columns: 1fr; gap: .15em; }
+}
+
+/* ---------- 6 variant: big statement ---------- */
+.blk-big { text-align: center; }
+.blk-big .big-line {
+  margin: 0 0 clamp(1.5rem, 3.5vw, 3rem);
+  font-family: "Space Grotesk", "Instrument Sans", sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-size: clamp(1.75rem, 7vw, 7rem);
+  line-height: 1.0;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.blk-big .big-line em { color: var(--mark-hi); font-style: normal; }
+.blk-big .cols { text-align: start; max-inline-size: 74rem; margin-inline: auto; }
+
+/* ---------- 8b. honest "not yet" ---------- */
+.blk-falta { padding-block: clamp(2rem, 5vw, 4rem); }
+.ts-title-sm { font-size: clamp(1.4rem, 2.4vw, 2.2rem) !important; }
+.falta-line {
+  margin: 0;
+  max-inline-size: 62ch;
+  font-size: clamp(1.05rem, 1.5vw, 1.4rem);
+  color: var(--dim);
+}
+.falta-line strong { color: var(--paper); font-weight: 600; }
+
+/* ---------- 9. CTA + waitlist form ---------- */
+.blk-cta { text-align: center; padding-block: clamp(5rem, 12vw, 10rem); }
+.blk-cta .ts-title { margin-block-end: 1rem; }
+.blk-cta > p { color: var(--dim); max-inline-size: 46ch; margin: 0 auto 2rem; font-size: clamp(1.05rem, 1.4vw, 1.35rem); }
+
+.wl {
+  display: grid;
+  gap: 1rem;
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  text-align: start;
+}
+.wl-row { display: grid; gap: .35rem; }
+.wl-row label { font-size: .95rem; color: var(--dim); }
+.wl-row input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: .75em 1em;
+  border: 1px solid var(--line);
+  border-radius: .55em;
+  background: var(--slate);
+  color: var(--paper);
+  font: inherit;
+  transition: border-color 200ms ease;
+}
+.wl-row input:focus-visible {
+  outline: none;
+  border-color: var(--mark);
+  box-shadow: 0 0 0 3px #7B5CFF33;
+}
+.wl-row input::placeholder { color: #5b6779; }
+.wl .ts-button { justify-self: stretch; }
+.wl-hint { margin: 0; min-block-size: 1.4em; color: var(--mark-hi); font-size: .95rem; text-align: center; }
+.wl-direct { margin-block-start: 1.5rem; color: var(--dim); font-size: .95rem; }
+.wl-direct a { color: var(--mark-hi); }
+.wl-copy {
+  margin-inline-start: .6em;
+  padding: .2em .7em;
+  border: 1px solid var(--line);
+  border-radius: .5em;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: .85em;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: color 200ms ease, border-color 200ms ease;
+}
+.wl-direct { overflow-wrap: break-word; }
+.wl-direct a { overflow-wrap: anywhere; }
+.wl-copy:hover { color: var(--paper); border-color: var(--mark); }
+
+.ts-button {
+  display: inline-block;
+  padding: .9em 1.8em;
+  border-radius: .65em;
+  background: #6B4BE0;
+  border: 0;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 590;
+  font-size: clamp(1.05rem, 1.3vw, 1.3rem);
+  transition: background 200ms ease, transform 200ms ease;
+}
+@media (hover: hover) {
+  .blk-cta .ts-button:hover { background: #5A3CD4; transform: translateY(-1px); }
+}
+.blk-cta .ts-button:active { transform: translateY(1px); }
+.blk-cta .ts-button:focus-visible { outline: 2px solid var(--mark-hi); outline-offset: 3px; }
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem 2rem;
+  padding: 2rem clamp(1.25rem, 6vw, 6rem);
+  border-block-start: 1px solid var(--line);
+  color: var(--dim);
+  font-size: .95rem;
+}
+.foot a { color: var(--paper); text-decoration-color: var(--line); overflow-wrap: anywhere; }
+
+/* ---------- hero: second action + WhatsApp ---------- */
+.ts-imprint > .action { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
+.wa-ico { inline-size: 1.15em; block-size: 1.15em; fill: currentColor; vertical-align: -.2em; margin-inline-end: .5em; }
+.ts-ghost {
+  color: var(--paper);
+  font-size: clamp(1.05rem, 1.3vw, 1.3rem);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: .3em;
+  transition: text-decoration-color 200ms ease;
+}
+.ts-ghost:hover { text-decoration-color: var(--mark-hi); }
+
+.eyebrow {
+  margin: 0 0 .8rem;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: .85rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--mark-hi);
+}
+.ts-title-md { font-size: clamp(1.75rem, 3.6vw, 3.4rem) !important; }
+
+/* ---------- 1b. feature grid ---------- */
+.feat-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.feat { background: var(--ink); padding: clamp(1.25rem, 2.2vw, 1.75rem); transition: background 200ms ease; }
+@media (hover: hover) { .feat:hover { background: var(--slate); } }
+.feat svg { inline-size: 1.75rem; block-size: 1.75rem; fill: none; stroke: var(--mark-hi); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.feat h3 { margin: .8rem 0 .35rem; font-family: "Space Grotesk", "Instrument Sans", sans-serif; font-size: 1.15rem; font-weight: 600; }
+.feat p { margin: 0; color: var(--dim); font-size: 1rem; line-height: 1.45; }
+
+/* ---------- 8a. steps ---------- */
+.steps {
+  list-style: none; margin: 0; padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: clamp(1.5rem, 3vw, 2.5rem);
+  counter-reset: s;
+}
+.steps li { border-block-start: 2px solid var(--line); padding-block-start: 1.1rem; }
+.steps .n { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 2.4rem; font-weight: 700; color: var(--mark-hi); line-height: 1; }
+.steps h3 { margin: .7rem 0 .4rem; font-family: "Space Grotesk", "Instrument Sans", sans-serif; font-size: 1.25rem; font-weight: 600; }
+.steps p { margin: 0; color: var(--dim); max-inline-size: 34ch; }
+
+/* ---------- 8c. segment chips ---------- */
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6rem; max-inline-size: 70rem; }
+.chips li { padding: .45em 1em; border: 1px solid var(--line); border-radius: 999px; font-size: 1rem; overflow-wrap: anywhere; }
+
+/* ---------- 8d. requirements ---------- */
+.blk-req { padding-block: clamp(2rem, 5vw, 4rem); }
+.req-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: clamp(1rem, 2.5vw, 2rem);
+}
+.req-grid > div { background: var(--slate); border-radius: 14px; padding: clamp(1.25rem, 2.4vw, 2rem); }
+.req-grid h3 { margin: 0 0 .5rem; font-family: "Space Grotesk", "Instrument Sans", sans-serif; font-size: 1.2rem; color: var(--mark-hi); }
+.req-grid p { margin: 0; color: var(--paper); font-size: 1rem; }
+
+/* ---------- 8e. FAQ ---------- */
+.faq { max-inline-size: 52rem; border-block-start: 1px solid var(--line); }
+.faq details { border-block-end: 1px solid var(--line); }
+.faq summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;
+  padding-block: 1.1rem;
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem);
+  font-weight: 600;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; color: var(--mark-hi); font-family: "JetBrains Mono", monospace; transition: transform 200ms cubic-bezier(.23,1,.32,1); }
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq summary:focus-visible { outline: 2px solid var(--mark-hi); outline-offset: 2px; }
+.faq details p { margin: 0 0 1.2rem; color: var(--dim); max-inline-size: 60ch; }
+.faq details p strong { color: var(--paper); }
+
+/* ---------- WhatsApp: brand-green button + floating ---------- */
+/* #1A7F4B: WhatsApp green darkened until white text passes 4.5:1 */
+.ts-button.ts-wa, .ts-imprint > .action > .ts-button.ts-wa { --button-color: #1A7F4B; background: #1A7F4B; }
+@media (hover: hover) { .blk-cta .ts-button.ts-wa:hover, .ts-imprint .ts-wa:hover { background: #156B3F; } }
+.wa-float {
+  position: fixed;
+  inset-inline-end: clamp(1rem, 2.5vw, 1.75rem);
+  inset-block-end: clamp(1rem, 2.5vw, 1.75rem);
+  z-index: 50;
+  display: grid; place-items: center;
+  inline-size: 3.5rem; block-size: 3.5rem;
+  border-radius: 50%;
+  background: #1A7F4B;
+  color: #fff;
+  box-shadow: 0 6px 20px #0008;
+  transition: transform 160ms cubic-bezier(.23,1,.32,1), background 200ms ease;
+}
+.wa-float .wa-ico { margin: 0; inline-size: 1.7rem; block-size: 1.7rem; }
+@media (hover: hover) { .wa-float:hover { background: #156B3F; transform: scale(1.06); } }
+.wa-float:active { transform: scale(.96); }
+.wa-float:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
+
+/* ---------- scroll reveal (JS adds .rv only without reduced motion) ---------- */
+.rv { opacity: 0; transform: translateY(12px); transition: opacity 500ms cubic-bezier(.23,1,.32,1) var(--d, 0ms), transform 500ms cubic-bezier(.23,1,.32,1) var(--d, 0ms); }
+.rv.in { opacity: 1; transform: none; }
+
+/* ---------- footer columns ---------- */
+.foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 1.5rem 2rem; padding-block-end: 6rem; }
+.foot-brand { display: grid; gap: .4rem; max-inline-size: 34ch; }
+.foot-brand strong { color: var(--paper); font-family: "Space Grotesk", "Instrument Sans", sans-serif; letter-spacing: .04em; }
+.foot-col { display: grid; gap: .45rem; align-content: start; }
+.foot-col h4 { margin: 0 0 .2rem; color: var(--paper); font-size: .95rem; }
+.feat h3, .steps h3, .faq summary, .chips li, .perfis strong { overflow-wrap: break-word; hyphens: auto; min-inline-size: 0; }
+.faq summary > * , .faq summary { word-break: normal; }
+.wl .ts-button { padding-inline: .8em; overflow-wrap: anywhere; }
+.wl-direct a { white-space: nowrap; }
