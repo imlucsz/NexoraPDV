@@ -140,10 +140,12 @@ pub fn seed_demo(db: &mut Db) -> Result<usize, ErroSeed> {
         inseridos += db
             .conn()
             .execute(
-                "INSERT OR IGNORE INTO clientes
+                "INSERT INTO clientes
                  (uuid, tipo, nome, apelido, documento, telefone, cidade, uf,
                   limite_credito, ativo, criado_em, alterado_em)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10)",
+                 SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10,?10
+                 WHERE NOT EXISTS
+                     (SELECT 1 FROM clientes WHERE documento = ?5)",
                 params![
                     uuid::Uuid::new_v4().to_string(),
                     c.tipo,

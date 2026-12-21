@@ -523,3 +523,21 @@ fn migracao_da_versao_6_preserva_dados() {
     seed_demo(&mut db).unwrap();
     assert_eq!(conta(&db, "SELECT COUNT(*) FROM clientes"), 3);
 }
+
+// ---------------------------------------------------------------------
+// 12. repetir o seed demo não consome códigos do AUTOINCREMENT — o
+//     próximo cliente cadastrado continua sequencial aos 3 do seed
+// ---------------------------------------------------------------------
+#[test]
+fn seed_repetido_nao_consome_codigos() {
+    let (_tmp, mut db) = TempDb::novo();
+    use nexora_app::app::seed::seed_demo;
+    seed_demo(&mut db).unwrap();
+    seed_demo(&mut db).unwrap();
+    seed_demo(&mut db).unwrap();
+
+    let mut dados = dados_ana();
+    dados.documento = "98765432100".into(); // válido e fora do seed
+    let novo = clientes::cadastrar(&mut db, &gerente(), dados, None).unwrap();
+    assert_eq!(novo.id, 4);
+}
