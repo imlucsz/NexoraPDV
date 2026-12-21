@@ -244,15 +244,16 @@ impl ReciboDocumento {
             }
         }
         for (descricao, total) in &self.cancelados {
-            push(
-                duas_colunas(
-                    &format!("ITEM CANCELADO - {descricao}"),
-                    &Money(-total.0).to_string(),
-                    w,
-                ),
-                false,
-                false,
-            );
+            let rotulo = format!("ITEM CANCELADO - {descricao}");
+            let valor = Money(-total.0).to_string();
+            if rotulo.chars().count() + valor.chars().count() < w {
+                push(duas_colunas(&rotulo, &valor, w), false, false);
+            } else {
+                for linha in quebrar(&rotulo, w) {
+                    push(linha, false, false);
+                }
+                push(duas_colunas("", &valor, w), false, false);
+            }
         }
         push("-".repeat(w), false, false);
         push(

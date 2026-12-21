@@ -228,3 +228,41 @@ fn cupom_58_e_80_com_empresa_taxa_e_impressao_configuradas() {
         pdv.fechar_recibo();
     }
 }
+
+#[test]
+fn cupom_58_preserva_item_cancelado_no_original_e_na_segunda_via() {
+    let (tmp, mut db) = TempDb::novo();
+    let mut s = Sessao::abrir(tmp.path(), true).unwrap();
+    s.entrar("gerente", "9999");
+    salvar(
+        &mut db,
+        &ctx(1, 2, Perfil::Gerente),
+        AlteracaoConfig::Gerais(ConfigGeral {
+            largura: LarguraCupom::Mm58,
+            ..ConfigGeral::default()
+        }),
+    )
+    .unwrap();
+    entrar_no_vender(&mut s, 1, "0");
+    let pdv = s.pdv().unwrap();
+    pdv.adicionar_item("7894900011517", "1").unwrap();
+    let id = pdv.snapshot().itens[0].item_id.clone();
+    pdv.cancelar_item(&id).unwrap();
+    pdv.adicionar_item("7894900011517", "1").unwrap();
+    finalizar_avista(pdv, 3, "");
+
+    let venda = pdv.ultima_venda_finalizada().unwrap();
+    let original = pdv.snapshot().recibo_txt;
+    let guardado = pdv.cupom_guardado(venda.id).unwrap();
+    s.segunda_via_pesquisar(&venda.numero_exibido);
+    assert!(s.segunda_via_tem_cupom());
+    assert_eq!(s.segunda_via_txt(), guardado);
+    for texto in [&original, &guardado] {
+        assert!(texto.lines().all(|linha| linha.chars().count() <= 32));
+        let mut linhas = texto
+            .lines()
+            .skip_while(|linha| !linha.starts_with("ITEM CANCELADO"));
+        assert_eq!(linhas.next(), Some("ITEM CANCELADO - COCA COLA 2L"));
+        assert_eq!(linhas.next().map(str::trim), Some("-R$ 8,99"));
+    }
+}
