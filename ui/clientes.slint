@@ -232,34 +232,39 @@ component ClientesForm inherits Rectangle {
         "RR", "RS", "SC", "SE", "SP", "TO",
     ];
 
-    // carregamento inicial dos campos a cada geração do formulário
-    private property <int> rev_visto: -1;
+    // carregamento inicial dos campos a cada geração do formulário.
+    // o painel é recriado a cada abertura e o valor inicial de rev não
+    // conta como mudança — a cópia acontece no timer de nascimento,
+    // quando os bindings de campos já estão estáveis
+    private property <bool> carga_pendente: true;
+
+    function carregar_campos() {
+        f-nome.texto = campos.nome;
+        f-nasc.texto = campos.nascimento;
+        f-apelido.texto = campos.apelido;
+        f-endereco.texto = campos.endereco;
+        f-numero.texto = campos.numero;
+        f-bairro.texto = campos.bairro;
+        f-cidade.texto = campos.cidade;
+        f-cep.texto = campos.cep;
+        f-documento.texto = campos.documento;
+        f-registro.texto = campos.registro;
+        f-telefone.texto = campos.telefone;
+        f-celular.texto = campos.celular;
+        f-operadora.texto = campos.operadora;
+        f-fiador-nome.texto = campos.fiador_nome;
+        f-fiador-fone.texto = campos.fiador_telefone;
+        f-limite.texto = campos.limite;
+        f-prazo.texto = campos.prazo;
+        f-email.texto = campos.email;
+        f-site.texto = campos.site;
+        f-obs.texto = campos.observacoes;
+        f-uf.selecionado = campos.uf_indice;
+    }
+
     changed rev => {
-        if rev != rev_visto {
-            rev_visto = rev;
-            f-nome.texto = campos.nome;
-            f-nasc.texto = campos.nascimento;
-            f-apelido.texto = campos.apelido;
-            f-endereco.texto = campos.endereco;
-            f-numero.texto = campos.numero;
-            f-bairro.texto = campos.bairro;
-            f-cidade.texto = campos.cidade;
-            f-cep.texto = campos.cep;
-            f-documento.texto = campos.documento;
-            f-registro.texto = campos.registro;
-            f-telefone.texto = campos.telefone;
-            f-celular.texto = campos.celular;
-            f-operadora.texto = campos.operadora;
-            f-fiador-nome.texto = campos.fiador_nome;
-            f-fiador-fone.texto = campos.fiador_telefone;
-            f-limite.texto = campos.limite;
-            f-prazo.texto = campos.prazo;
-            f-email.texto = campos.email;
-            f-site.texto = campos.site;
-            f-obs.texto = campos.observacoes;
-            f-uf.selecionado = campos.uf_indice;
-            foco-inicial.running = true;
-        }
+        carga_pendente = true;
+        foco-inicial.running = true;
     }
 
     foco-inicial := Timer {
@@ -267,7 +272,11 @@ component ClientesForm inherits Rectangle {
         running: true; // nascimento do componente: primeira carga
         triggered => {
             self.running = false;
-            if rev == rev_visto { f-nome.focar(); }
+            if carga_pendente {
+                carga_pendente = false;
+                carregar_campos();
+                f-nome.focar();
+            }
         }
     }
 
