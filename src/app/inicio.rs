@@ -61,7 +61,7 @@ pub fn modulos() -> Vec<ModuloInicio> {
             tecla: "F6",
             nome: "Clientes",
             detalhe: "Cadastro e limite de crédito",
-            disponivel: false,
+            disponivel: true,
         },
         ModuloInicio {
             id: "funcionarios",
@@ -164,7 +164,7 @@ pub fn menus() -> Vec<Menu> {
             itens: vec![
                 folha("cadastros.produtos", "Produtos"),
                 folha("cadastros.produtos-grade", "Produtos de Grade"),
-                folha("cadastros.clientes", "Clientes"),
+                folha_disponivel("cadastros.clientes", "Clientes"),
                 folha("cadastros.fornecedores", "Fornecedores"),
                 folha("cadastros.funcionarios", "Funcionários"),
                 folha_disponivel("cadastros.empresa", "Empresa"),
@@ -564,6 +564,7 @@ mod tests {
         assert_eq!(
             disponiveis,
             vec![
+                "cadastros.clientes",
                 "cadastros.empresa",
                 "vendas.vender",
                 "financeiro.caixa-dia.gerenciar",

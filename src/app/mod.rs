@@ -4,6 +4,7 @@
 pub mod atalhos;
 pub mod autorizacao;
 pub mod caixa_service;
+pub mod clientes;
 pub mod calculadora;
 pub mod config;
 pub mod entrada;
