@@ -1,0 +1,24 @@
+/* Design Tokens - NEXORA PDV (brand-aligned to voxel mark) */
+:root {
+  --color-primary: #7B5CFF;
+  --color-on-primary: #FFFFFF;
+  --color-primary-hover: #A48DFF;
+  --color-secondary: #1A2230;
+  --color-on-secondary: #E6DFFF;
+  --color-accent: #7B5CFF;
+  --color-on-accent: #FFFFFF;
+  --color-background: #0B0E14;
+  --color-foreground: #F4F2FF;
+  --color-card: #141B26;
+  --color-card-foreground: #F4F2FF;
+  --color-muted: #1A2230;
+  --color-muted-foreground: #8B98B3;
+  --color-border: #2E3D52;
+  --color-line: #212A39;
+  --color-destructive: #F87171;
+  --color-on-destructive: #0B0E14;
+  --color-ring: #A48DFF;
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
