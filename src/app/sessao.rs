@@ -44,6 +44,8 @@ use super::venda_service::OpContexto;
 
 mod clientes_tela;
 
+pub use clientes_tela::ClientesTela;
+
 /// Função aberta por cima da venda (CTRL+F, slice 06) — camada da
 /// SESSÃO, porque entrada/retirada passam pelo ServicoCaixa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
