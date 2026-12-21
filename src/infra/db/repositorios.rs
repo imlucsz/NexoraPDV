@@ -40,6 +40,7 @@ fn enum_desconhecido(tipo: &str, valor: &str) -> ErroRepositorio {
 fn status_txt(s: StatusVenda) -> &'static str {
     match s {
         StatusVenda::Rascunho => "rascunho",
+        StatusVenda::RascunhoInvalido => "rascunho_invalido",
         StatusVenda::Finalizada => "finalizada",
         StatusVenda::Cancelada => "cancelada",
         StatusVenda::ParcialmenteDevolvida => "parcialmente_devolvida",
@@ -50,6 +51,7 @@ fn status_txt(s: StatusVenda) -> &'static str {
 fn status_de_txt(s: &str) -> Result<StatusVenda, ErroRepositorio> {
     match s {
         "rascunho" => Ok(StatusVenda::Rascunho),
+        "rascunho_invalido" => Ok(StatusVenda::RascunhoInvalido),
         "finalizada" => Ok(StatusVenda::Finalizada),
         "cancelada" => Ok(StatusVenda::Cancelada),
         "parcialmente_devolvida" => Ok(StatusVenda::ParcialmenteDevolvida),
@@ -491,6 +493,43 @@ impl RepositorioVenda for Db {
             None => Ok(None),
             Some(s) => self.carregar_venda(Uuid::parse_str(&s).map_err(infra)?),
         }
+    }
+
+    fn arquivar_rascunho_invalido(
+        &mut self,
+        venda_id: Uuid,
+        estacao_id: i64,
+        usuario_id: i64,
+    ) -> Result<(), ErroRepositorio> {
+        let tx = self.conn_mut().transaction().map_err(infra)?;
+        let venda_id = venda_id.to_string();
+        let alteradas = tx
+            .execute(
+                "UPDATE vendas SET status = ?1
+                 WHERE id = ?2 AND estacao_id = ?3 AND status = 'rascunho'",
+                params![
+                    status_txt(StatusVenda::RascunhoInvalido),
+                    venda_id,
+                    estacao_id
+                ],
+            )
+            .map_err(infra)?;
+        if alteradas != 0 {
+            tx.execute(
+                "INSERT INTO audit_log
+                 (ts, estacao_id, usuario_id, evento, entidade, entidade_id, payload)
+                 VALUES (?1,?2,?3,'venda.rascunho_invalido','venda',?4,?5)",
+                params![
+                    Utc::now().timestamp(),
+                    estacao_id,
+                    usuario_id,
+                    venda_id,
+                    serde_json::json!({"motivo": "valor_fora_da_faixa"}).to_string(),
+                ],
+            )
+            .map_err(infra)?;
+        }
+        tx.commit().map_err(infra)
     }
 
     fn finalizada_por_seq(

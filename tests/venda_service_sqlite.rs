@@ -11,11 +11,12 @@
 
 mod common;
 
+use nexora_app::app::portas::RepositorioVenda;
 use nexora_app::app::venda_service::{Autorizacao, ErroServicoVenda};
 use nexora_app::domain::money::{Money, MoneyError, Qtd};
 use nexora_app::domain::pagamento::FormaPagamento;
 use nexora_app::domain::permissoes::Perfil;
-use nexora_app::domain::venda::VendaError;
+use nexora_app::domain::venda::{StatusVenda, VendaError};
 use nexora_app::infra::db::Db;
 
 use common::*;
@@ -36,6 +37,68 @@ fn svc_padrao() -> (TempDb, nexora_app::app::venda_service::VendaService<Db>) {
     let (tmp, db) = TempDb::novo();
     produto_padrao(&db);
     (tmp, venda_de_teste(db))
+}
+
+#[test]
+fn rascunho_legado_fora_da_faixa_nao_bloqueia_a_estacao() {
+    let (tmp, mut svc) = svc_padrao();
+    let c = ctx(1, 100, Perfil::Caixa);
+    let id = svc.iniciar_venda(&c, None).unwrap().id;
+    let id_txt = id.to_string();
+    drop(svc);
+
+    let db = tmp.conexao();
+    db.conn()
+        .execute(
+            "INSERT INTO venda_itens
+             (id, venda_id, ordem, produto_id, descricao, quantidade, preco_unit)
+             VALUES (?1,?2,0,1,'Item legado',2000,?3)",
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), id_txt, i64::MAX / 2 + 1],
+        )
+        .unwrap();
+    let legado = db.rascunho_aberto(c.estacao_id).unwrap().unwrap();
+    assert_eq!(legado.id, id);
+    assert_eq!(legado.total(), Err(MoneyError::Overflow));
+
+    // Se o registro da falha não puder ser gravado, o arquivamento reverte.
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER falha_auditoria BEFORE INSERT ON audit_log
+             BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;",
+        )
+        .unwrap();
+    let mut svc = venda_de_teste(tmp.conexao());
+    assert!(matches!(
+        svc.retomar_rascunho(&c),
+        Err(ErroServicoVenda::Repositorio(_))
+    ));
+    assert_eq!(db.rascunho_aberto(c.estacao_id).unwrap().unwrap().id, id);
+    db.conn()
+        .execute_batch("DROP TRIGGER falha_auditoria")
+        .unwrap();
+
+    assert!(svc.retomar_rascunho(&c).unwrap().is_none());
+    assert!(db.rascunho_aberto(c.estacao_id).unwrap().is_none());
+    let arquivado = svc.venda_por_id(id).unwrap().unwrap();
+    assert_eq!(arquivado.status, StatusVenda::RascunhoInvalido);
+    assert_eq!(arquivado.itens, legado.itens);
+    assert_eq!(
+        sql_txt(
+            &db,
+            "SELECT evento FROM audit_log WHERE entidade_id = ?1",
+            [&id_txt]
+        ),
+        "venda.rascunho_invalido"
+    );
+
+    let novo = svc.iniciar_venda(&c, None).unwrap();
+    assert_ne!(novo.id, id);
+    let retomado = venda_de_teste(tmp.conexao())
+        .retomar_rascunho(&c)
+        .unwrap()
+        .unwrap();
+    assert_eq!(retomado.id, novo.id);
+    assert_eq!(retomado.total, Money::ZERO);
 }
 
 #[test]

@@ -37,6 +37,13 @@ pub trait RepositorioVenda {
     fn carregar_venda(&self, id: Uuid) -> Result<Option<Venda>, ErroRepositorio>;
     /// Rascunho mais recente da estação (reabertura pós-crash).
     fn rascunho_aberto(&self, estacao_id: i64) -> Result<Option<Venda>, ErroRepositorio>;
+    /// Retira um rascunho inválido da retomada automática sem apagar os dados.
+    fn arquivar_rascunho_invalido(
+        &mut self,
+        venda_id: Uuid,
+        estacao_id: i64,
+        usuario_id: i64,
+    ) -> Result<(), ErroRepositorio>;
 
     /// ATÔMICO numa única transação:
     ///   1. se op_uuid já existe → retorna Duplicada sem escrever nada

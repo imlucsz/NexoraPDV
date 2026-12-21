@@ -34,6 +34,7 @@ pub enum VendaError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StatusVenda {
     Rascunho,
+    RascunhoInvalido,
     Finalizada,
     Cancelada,
     ParcialmenteDevolvida,

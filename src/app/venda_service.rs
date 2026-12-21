@@ -211,7 +211,16 @@ where
         let Some(venda) = self.repo.rascunho_aberto(ctx.estacao_id)? else {
             return Ok(None);
         };
-        let view = view_resolvida(&self.repo, &venda, &venda.pagamentos)?;
+        let view = match view_resolvida(&self.repo, &venda, &venda.pagamentos) {
+            Ok(view) => view,
+            Err(ErroServicoVenda::Venda(VendaError::Money(MoneyError::Overflow))) => {
+                self.repo
+                    .arquivar_rascunho_invalido(venda.id, ctx.estacao_id, ctx.usuario_id)?;
+                self.rascunhos.remove(&venda.id);
+                return Ok(None);
+            }
+            Err(erro) => return Err(erro),
+        };
         self.rascunhos.insert(venda.id, (venda, Vec::new()));
         Ok(Some(view))
     }
@@ -614,6 +623,21 @@ mod tests {
                 .filter(|v| v.estacao_id == estacao_id && v.status == StatusVenda::Rascunho)
                 .max_by_key(|v| v.criada_em)
                 .cloned())
+        }
+        fn arquivar_rascunho_invalido(
+            &mut self,
+            venda_id: Uuid,
+            estacao_id: i64,
+            _usuario_id: i64,
+        ) -> Result<(), ErroRepositorio> {
+            if let Some(venda) = self
+                .rascunhos
+                .get_mut(&venda_id)
+                .filter(|v| v.estacao_id == estacao_id && v.status == StatusVenda::Rascunho)
+            {
+                venda.status = StatusVenda::RascunhoInvalido;
+            }
+            Ok(())
         }
         fn finalizar(
             &mut self,

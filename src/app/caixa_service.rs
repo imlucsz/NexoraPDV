@@ -500,6 +500,14 @@ mod tests {
         fn rascunho_aberto(&self, _estacao_id: i64) -> Result<Option<Venda>, ErroRepositorio> {
             Ok(None)
         }
+        fn arquivar_rascunho_invalido(
+            &mut self,
+            _venda_id: Uuid,
+            _estacao_id: i64,
+            _usuario_id: i64,
+        ) -> Result<(), ErroRepositorio> {
+            Ok(())
+        }
         fn finalizar(
             &mut self,
             _venda: &Venda,
