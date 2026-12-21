@@ -150,8 +150,11 @@ impl RepositorioProduto for Db {
     fn produto_por_codigo(&self, codigo: &str) -> Result<Option<Produto>, ErroRepositorio> {
         self.conn()
             .query_row(
-                "SELECT id, codigo, descricao, preco, estoque, ativo
-                 FROM produtos WHERE codigo = ?1",
+                "SELECT id, ?1, descricao, preco, estoque, ativo
+                 FROM produtos
+                 WHERE (codigo <> '' AND codigo = ?1) OR (codigo_interno <> '' AND codigo_interno = ?1)
+                 ORDER BY codigo = ?1 DESC
+                 LIMIT 1",
                 [codigo],
                 produto_de_row,
             )
@@ -162,7 +165,7 @@ impl RepositorioProduto for Db {
     fn produto_por_id(&self, id: i64) -> Result<Option<Produto>, ErroRepositorio> {
         self.conn()
             .query_row(
-                "SELECT id, codigo, descricao, preco, estoque, ativo
+                "SELECT id, COALESCE(NULLIF(codigo, ''), codigo_interno), descricao, preco, estoque, ativo
                  FROM produtos WHERE id = ?1",
                 [id],
                 produto_de_row,
@@ -171,7 +174,7 @@ impl RepositorioProduto for Db {
             .map_err(infra)
     }
 
-    /// Substring em codigo+descricao (F6 do PDV). Escapa curingas LIKE para
+    /// Substring em código de barras, código interno e descrição. Escapa curingas LIKE para
     /// que `%`/`_` digitados pelo operador sejam literais, não curingas.
     fn buscar_produtos(&self, termo: &str, limite: usize) -> Result<Vec<Produto>, ErroRepositorio> {
         let like = format!(
@@ -184,10 +187,11 @@ impl RepositorioProduto for Db {
         let mut stmt = self
             .conn()
             .prepare(
-                "SELECT id, codigo, descricao, preco, estoque, ativo
+                "SELECT id, COALESCE(NULLIF(codigo, ''), codigo_interno), descricao, preco, estoque, ativo
                  FROM produtos
-                 WHERE codigo LIKE ?1 ESCAPE '\\' OR descricao LIKE ?1 ESCAPE '\\'
-                 ORDER BY codigo
+                 WHERE codigo LIKE ?1 ESCAPE '\\' OR codigo_interno LIKE ?1 ESCAPE '\\'
+                    OR descricao LIKE ?1 ESCAPE '\\'
+                 ORDER BY codigo, codigo_interno, id
                  LIMIT ?2",
             )
             .map_err(infra)?;
