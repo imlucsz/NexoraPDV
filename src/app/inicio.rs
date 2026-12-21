@@ -390,7 +390,7 @@ pub fn menus() -> Vec<Menu> {
                 ItemMenu {
                     id: "usuarios.trocar",
                     rotulo: "Trocar de Usuário",
-                    atalho: "F12",
+                    atalho: "",
                     disponivel: true,
                     filhos: Vec::new(),
                 },
@@ -580,7 +580,7 @@ mod tests {
                 "sobre.sobre"
             ]
         );
-        // atalhos só nas duas teclas que funcionam de verdade
+        // atalho só na tecla que funciona de verdade
         let com_atalho: Vec<_> = achata(&ms)
             .into_iter()
             .filter(|i| !i.atalho.is_empty())
@@ -588,7 +588,7 @@ mod tests {
             .collect();
         assert_eq!(
             com_atalho,
-            vec![("vendas.vender", "F2"), ("usuarios.trocar", "F12")]
+            vec![("vendas.vender", "F2")]
         );
     }
 }
