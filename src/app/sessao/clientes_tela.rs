@@ -23,31 +23,14 @@ use super::super::entrada::parse_money_ptbr;
 use super::super::venda_service::Autorizacao;
 use super::Sessao;
 
-/// Ordem dos campos do formulário — Tab/Enter navegam por ela; o foco
-/// do erro de validação usa os mesmos ids.
-pub const CAMPOS_FORM: &[&str] = &[
-    "nome",
-    "nascimento",
-    "apelido",
-    "endereco",
-    "numero",
-    "bairro",
-    "cidade",
-    "cep",
-    "uf",
-    "documento",
-    "registro",
-    "telefone",
-    "celular",
-    "operadora",
-    "fiador_nome",
-    "fiador_telefone",
-    "limite",
-    "prazo",
-    "email",
-    "site",
-    "observacoes",
-];
+/// Posição da sigla na lista da tela (vazio + 27 UFs, na ordem de
+/// `domain::cliente::UFS`); desconhecida ou vazia cai no vazio.
+fn indice_uf(uf: &str) -> i32 {
+    crate::domain::cliente::UFS
+        .iter()
+        .position(|u| *u == uf)
+        .map_or(0, |p| p as i32 + 1)
+}
 
 /// Espelho dos campos editáveis do formulário — texto como digitado;
 /// dinheiro/data são parseados na gravação, nunca na digitação.
@@ -75,6 +58,9 @@ pub struct CamposClientes {
     pub site: String,
     pub observacoes: String,
     pub tipo_fisica: bool,
+    /// Índice da UF na lista da tela ("" + 27 siglas) — a UI não
+    /// procura texto; o Rust já entrega a posição.
+    pub uf_indice: i32,
 }
 
 impl CamposClientes {
@@ -109,6 +95,7 @@ impl CamposClientes {
             site: d.site.clone(),
             observacoes: d.observacoes.clone(),
             tipo_fisica: d.tipo == TipoPessoa::Fisica,
+            uf_indice: indice_uf(&d.uf),
         }
     }
 
@@ -122,6 +109,9 @@ impl CamposClientes {
     }
 
     fn definir(&mut self, campo: &str, texto: &str) {
+        if campo == "uf" {
+            self.uf_indice = indice_uf(texto);
+        }
         let alvo = match campo {
             "nome" => &mut self.nome,
             "nascimento" => &mut self.nascimento,

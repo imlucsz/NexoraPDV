@@ -8,6 +8,7 @@ import { PdvScreen, PdvItemLinha, PdvCanceladoLinha, PdvProdutoHit, PdvPagamento
 import { LoginScreen } from "login.slint";
 import { InicioScreen, ModuloInicio, MenuFolha, MenuItem, MenuRaiz } from "inicio.slint";
 import { CaixaScreen, CaixaForma, CaixaMovimento, CaixaTurnoLinha } from "caixa.slint";
+import { ClientesScreen, ClienteLinha, ClienteCampos } from "clientes.slint";
 import { Fx } from "theme.slint";
 import { EmpresaForm, GeraisForm } from "config.slint";
 export { EmpresaForm, GeraisForm }
@@ -25,6 +26,8 @@ export { MenuFolha, MenuItem, MenuRaiz }
 // Slice 05 — structs da tela Caixa (nascem em caixa.slint, reexportados
 // aqui: o contrato público é este arquivo)
 export { CaixaForma, CaixaMovimento, CaixaTurnoLinha }
+// Slice 10 — structs da tela de Clientes (nascem em clientes.slint)
+export { ClienteLinha, ClienteCampos }
 // Nível visual — o Rust resolve no boot e liga/desliga os efeitos.
 export { Fx }
 
@@ -172,6 +175,32 @@ export component AppWindow inherits Window {
     callback caixa_listar(string);
     callback fechar_resultado_caixa();
 
+    // ---- tela de Clientes (slice 10) — snapshot formatado no Rust ----
+    in property <string> clientes_termo;
+    in property <[ClienteLinha]> clientes_linhas;
+    in property <string> clientes_total_txt;
+    in property <string> clientes_estado_txt;
+    in property <int>    clientes_selecionado;
+    in property <bool>   clientes_incluir_inativos;
+    in property <string> clientes_aviso;
+    in property <bool>   clientes_form_visivel;
+    in property <string> clientes_form_titulo;
+    in property <string> clientes_form_codigo;
+    in property <bool>   clientes_form_somente_leitura;
+    in property <ClienteCampos> clientes_form_campos;
+    in property <int>    clientes_form_rev;
+    in property <string> clientes_form_erro;
+    in property <string> clientes_campo_erro;
+    in property <bool>   clientes_confirma_descarte;
+    in property <bool>   clientes_exige_autorizacao;
+    in property <string> clientes_autorizacao_motivo;
+    in property <string> clientes_auth_erro;
+    callback clientes_buscar(string);
+    callback clientes_buscar_enter();
+    callback clientes_campo(string, string);
+    callback clientes_salvar();
+    callback clientes_autorizar(string, string);
+
     // ---- sessão (slice 03): tela raiz + erro de login ----
     // "primeiro-acesso" | "login" | "inicio" | "pdv" — o Rust espelha
     // `Sessao::tela`.
@@ -263,6 +292,41 @@ export component AppWindow inherits Window {
         autorizar_caixa(login, senha) => { root.autorizar_caixa(login, senha); }
         caixa_listar(qual) => { root.caixa_listar(qual); }
         fechar_resultado_caixa => { root.fechar_resultado_caixa(); }
+    }
+
+    // Tela de Clientes: recriada a cada ida (o `if` destrói e recria —
+    // busca e formulário nascem limpos; o estado de verdade vive no Rust).
+    if sessao_tela == "clientes" : ClientesScreen {
+        width: 100%;
+        height: 100%;
+        empresa_nome: root.empresa_nome;
+        empresa_identificacao: root.empresa_identificacao;
+        operador_txt: root.usuario_txt + " · CAIXA 01";
+        termo: root.clientes_termo;
+        linhas: root.clientes_linhas;
+        total_txt: root.clientes_total_txt;
+        estado_txt: root.clientes_estado_txt;
+        selecionado: root.clientes_selecionado;
+        incluir_inativos: root.clientes_incluir_inativos;
+        aviso: root.clientes_aviso;
+        form_visivel: root.clientes_form_visivel;
+        form_titulo: root.clientes_form_titulo;
+        form_codigo: root.clientes_form_codigo;
+        form_somente_leitura: root.clientes_form_somente_leitura;
+        form_campos: root.clientes_form_campos;
+        form_rev: root.clientes_form_rev;
+        form_erro: root.clientes_form_erro;
+        campo_erro: root.clientes_campo_erro;
+        confirma_descarte: root.clientes_confirma_descarte;
+        exige_autorizacao: root.clientes_exige_autorizacao;
+        autorizacao_motivo: root.clientes_autorizacao_motivo;
+        auth_erro: root.clientes_auth_erro;
+        tecla(t) => { root.tecla(t); }
+        buscar(t) => { root.clientes_buscar(t); }
+        buscar_enter => { root.clientes_buscar_enter(); }
+        campo_editado(campo, texto) => { root.clientes_campo(campo, texto); }
+        salvar => { root.clientes_salvar(); }
+        autorizar(login, senha) => { root.clientes_autorizar(login, senha); }
     }
 
     // Tela inicial de módulos: recriada a cada volta (o `if` destrói e
