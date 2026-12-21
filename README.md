@@ -72,6 +72,20 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
   pagamento. Só administrador e gerente alteram os dados e as preferências,
   com registro de auditoria.
 
+**Clientes**
+
+- Cadastro completo por tela (tecla F6 do início ou Cadastros → Clientes):
+  pessoa física ou jurídica com os rótulos trocando entre CPF/RG e
+  CNPJ/inscrição estadual, endereço, contatos, fiador, limite de crédito,
+  prazo e observações.
+- CPF e CNPJ com dígitos verificadores conferidos — documento errado não
+  entra; documento é único, mas clientes sem documento convivem.
+- Busca por nome, apelido, telefone ou documento (com ou sem máscara), a
+  partir de 2 letras; inativação sem apagar o cadastro.
+- O caixa consulta livremente; cadastrar, alterar e inativar pedem a senha
+  do gerente na hora. O registro de auditoria guarda só os nomes dos
+  campos alterados — nunca os dados pessoais do cliente.
+
 **Registro**
 
 - Toda ação sensível (login, autorização, cancelamento, movimento de caixa,
@@ -82,9 +96,11 @@ Escrito do zero em Rust, com interface em Slint e banco SQLite local.
 
 ## O que ainda não faz
 
-- Cadastro de produtos, clientes, funcionários e fornecedores por tela (os
-  itens aparecem no menu, marcados como indisponíveis).
+- Cadastro de produtos, funcionários e fornecedores por tela (os itens
+  aparecem no menu, marcados como indisponíveis).
 - Venda a prazo, parcelamento, pré-venda, orçamento e ordem de serviço.
+- Busca de cliente na venda e cadastro rápido de cliente na tela de venda
+  (o cadastro completo já existe na tela de clientes).
 - Devolução e vale-troco na tela (as regras já estão escritas e testadas).
 - Relatórios.
 - Emissão fiscal (NFC-e). O cupom é um comprovante sem valor fiscal.
