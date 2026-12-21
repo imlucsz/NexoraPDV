@@ -20,7 +20,7 @@ use chrono::{DateTime, Local, Utc};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::domain::money::{Money, Qtd};
+use crate::domain::money::{Money, MoneyError, Qtd};
 use crate::domain::pagamento::{FormaPagamento, Pagamento};
 use crate::domain::venda::Venda;
 
@@ -125,8 +125,8 @@ impl ReciboDocumento {
         troco: Money,
         estab: &DadosEstabelecimento,
         operador_nome: &str,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, MoneyError> {
+        Ok(Self {
             venda_id: venda.id,
             op_uuid: venda.id,
             estabelecimento: estab.clone(),
@@ -138,14 +138,16 @@ impl ReciboDocumento {
             itens: venda
                 .itens
                 .iter()
-                .map(|i| ItemRecibo {
-                    descricao: i.descricao.clone(),
-                    quantidade: i.quantidade,
-                    preco_unitario: i.preco_unitario,
-                    desconto: i.desconto,
-                    total: i.total(),
+                .map(|i| {
+                    Ok(ItemRecibo {
+                        descricao: i.descricao.clone(),
+                        quantidade: i.quantidade,
+                        preco_unitario: i.preco_unitario,
+                        desconto: i.desconto,
+                        total: i.total()?,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, MoneyError>>()?,
             cancelados: venda
                 .eventos
                 .iter()
@@ -163,7 +165,7 @@ impl ReciboDocumento {
                     (descricao, total)
                 })
                 .collect(),
-            total: venda.total(),
+            total: venda.total()?,
             pagamentos: pagamentos
                 .iter()
                 .map(|p| PagamentoRecibo {
@@ -171,9 +173,12 @@ impl ReciboDocumento {
                     valor: p.valor,
                 })
                 .collect(),
-            valor_recebido: pagamentos.iter().map(|p| p.valor).sum(),
+            valor_recebido: pagamentos
+                .iter()
+                .map(|p| p.valor)
+                .sum::<Result<Money, _>>()?,
             troco,
-        }
+        })
     }
 
     /// Sobrepõe a chave de idempotência (padrão = `venda_id`). Use o
@@ -252,7 +257,7 @@ impl ReciboDocumento {
             push(
                 duas_colunas(
                     &format!("ITEM CANCELADO - {descricao}"),
-                    &Money(-total.0).to_string(),
+                    &(-*total).map_or_else(|e| e.to_string(), |m| m.to_string()),
                     w,
                 ),
                 false,
@@ -662,7 +667,7 @@ mod tests {
     }
 
     fn doc_da(v: &Venda, troco: Money) -> ReciboDocumento {
-        ReciboDocumento::de_venda(v, &v.pagamentos, troco, &estab(), "MARIA")
+        ReciboDocumento::de_venda(v, &v.pagamentos, troco, &estab(), "MARIA").unwrap()
     }
 
     fn servico_db() -> ServicoImpressao<Db> {
@@ -690,7 +695,8 @@ mod tests {
             100,
         )
         .unwrap();
-        let doc = ReciboDocumento::de_venda(&v, &v.pagamentos, Money::ZERO, &estab(), "MARIA");
+        let doc =
+            ReciboDocumento::de_venda(&v, &v.pagamentos, Money::ZERO, &estab(), "MARIA").unwrap();
         let texto = doc.render_texto(42);
         assert!(
             texto.contains("ITEM CANCELADO - COCA COLA 2L"),
@@ -748,7 +754,7 @@ mod tests {
         )
         .unwrap();
         v.numero_exibido = "01-000003".into();
-        let total = v.total();
+        let total = v.total().unwrap();
         let metade = Money(total.0 / 2);
         let resto_em_dinheiro = Money(total.0 - metade.0 + 500); // 5,00 a mais vira troco
         let troco = v
@@ -842,8 +848,13 @@ mod tests {
     }
 
     fn calcular_troco_de(v: &Venda) -> Money {
-        let pago: Money = v.pagamentos.iter().map(|p| p.valor).sum();
-        pago - v.total()
+        let pago = v
+            .pagamentos
+            .iter()
+            .map(|p| p.valor)
+            .sum::<Result<Money, _>>()
+            .unwrap();
+        (pago - v.total().unwrap()).unwrap()
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! - cancelamento registra evento com usuário e exige direito
 //!   `CancelarVenda`.
 
-use super::money::{Money, Qtd};
+use super::money::{Money, MoneyError, Qtd};
 use super::pagamento::{calcular_troco, FormaPagamento, Pagamento};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum VendaError {
+    #[error(transparent)]
+    Money(#[from] MoneyError),
     #[error("venda não está em rascunho")]
     NaoEstaEmRascunho,
     #[error("pagamento insuficiente")]
@@ -32,6 +34,7 @@ pub enum VendaError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StatusVenda {
     Rascunho,
+    RascunhoInvalido,
     Finalizada,
     Cancelada,
     ParcialmenteDevolvida,
@@ -68,14 +71,15 @@ impl ItemVenda {
     }
 
     /// Total da linha: preço*qtd - desconto.
-    pub fn total(&self) -> Money {
-        self.preco_unitario.vezes(self.quantidade) - self.desconto
+    pub fn total(&self) -> Result<Money, MoneyError> {
+        self.preco_unitario.vezes(self.quantidade)? - self.desconto
     }
 
     /// Lucro da linha, calculado por item.
-    pub fn lucro(&self) -> Option<Money> {
+    pub fn lucro(&self) -> Result<Option<Money>, MoneyError> {
         self.preco_custo
-            .map(|c| self.total() - c.vezes(self.quantidade))
+            .map(|c| self.total()? - c.vezes(self.quantidade)?)
+            .transpose()
     }
 }
 
@@ -147,14 +151,24 @@ impl Venda {
         }
     }
 
-    pub fn total(&self) -> Money {
-        self.itens.iter().map(|i| i.total()).sum()
+    pub fn total(&self) -> Result<Money, MoneyError> {
+        Self::total_itens(self.itens.iter())
+    }
+
+    pub(crate) fn total_itens<'a>(
+        itens: impl IntoIterator<Item = &'a ItemVenda>,
+    ) -> Result<Money, MoneyError> {
+        let total = itens.into_iter().try_fold(0i128, |total, item| {
+            Ok::<_, MoneyError>(total + i128::from(item.total()?.0))
+        })?;
+        Money::from_i128(total)
     }
 
     pub fn adicionar_item(&mut self, item: ItemVenda, usuario_id: i64) -> Result<(), VendaError> {
         if self.status != StatusVenda::Rascunho {
             return Err(VendaError::NaoEstaEmRascunho);
         }
+        Self::total_itens(self.itens.iter().chain([&item]))?;
         let item_id = item.id;
         self.itens.push(item);
         self.registrar(
@@ -185,6 +199,8 @@ impl Venda {
             .iter()
             .position(|i| i.id == item_id)
             .ok_or(VendaError::ItemInexistente)?;
+        let total = self.itens[pos].total()?;
+        Self::total_itens(self.itens[..pos].iter().chain(&self.itens[pos + 1..]))?;
         let item = self.itens.remove(pos);
         self.registrar(
             TipoEventoVenda::ItemCancelado,
@@ -195,7 +211,7 @@ impl Venda {
                 "descricao": item.descricao,
                 "quantidade": item.quantidade.0,
                 "preco_unitario": item.preco_unitario.0,
-                "total": item.total().0,
+                "total": total.0,
                 "codigo": codigo,
             }),
         );
@@ -222,14 +238,14 @@ impl Venda {
         {
             return Err(VendaError::CrediarioExigeCliente);
         }
-        let troco =
-            calcular_troco(self.total(), &pagamentos).ok_or(VendaError::PagamentoInsuficiente)?;
+        let total = self.total()?;
+        let troco = calcular_troco(total, &pagamentos)?.ok_or(VendaError::PagamentoInsuficiente)?;
         self.pagamentos = pagamentos;
         self.status = StatusVenda::Finalizada;
         self.registrar(
             TipoEventoVenda::Finalizada,
             usuario_id,
-            serde_json::json!({"total": self.total().0, "troco": troco.0}),
+            serde_json::json!({"total": total.0, "troco": troco.0}),
         );
         Ok(troco)
     }
@@ -270,11 +286,34 @@ mod tests {
     }
 
     #[test]
+    fn inclusao_fora_da_faixa_preserva_itens_e_eventos() {
+        let mut v = Venda::nova_rascunho(1, 1, 100, None);
+        let linha_invalida = ItemVenda::novo(1, "Linha", Qtd::unidades(2), Money(i64::MAX / 2 + 1));
+        let vazio = serde_json::to_value(&v).unwrap();
+        assert_eq!(
+            v.adicionar_item(linha_invalida, 100),
+            Err(VendaError::Money(MoneyError::Overflow))
+        );
+        assert_eq!(serde_json::to_value(&v).unwrap(), vazio);
+
+        let max = Money(i64::MAX);
+        v.adicionar_item(ItemVenda::novo(2, "Máximo", Qtd::UMA, max), 100)
+            .unwrap();
+        assert_eq!(v.total(), Ok(max));
+        let cheio = serde_json::to_value(&v).unwrap();
+        assert_eq!(
+            v.adicionar_item(ItemVenda::novo(3, "Centavo", Qtd::UMA, Money(1)), 100),
+            Err(VendaError::Money(MoneyError::Overflow))
+        );
+        assert_eq!(serde_json::to_value(&v).unwrap(), cheio);
+    }
+
+    #[test]
     fn ciclo_venda_a_vista() {
         // fluxo completo: busca -> item -> F1 -> pagamento -> troco
         let mut v = Venda::nova_rascunho(1, 7, 100, None);
         v.adicionar_item(item_coca(), 100).unwrap();
-        assert_eq!(v.total(), Money(899));
+        assert_eq!(v.total(), Ok(Money(899)));
 
         let troco = v
             .finalizar(
@@ -324,7 +363,7 @@ mod tests {
     #[test]
     fn lucro_por_item() {
         let v_item = item_coca();
-        assert_eq!(v_item.lucro(), Some(Money(449))); // 8,99 - 4,50
+        assert_eq!(v_item.lucro(), Ok(Some(Money(449)))); // 8,99 - 4,50
     }
 
     #[test]

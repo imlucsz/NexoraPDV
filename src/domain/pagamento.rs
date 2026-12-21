@@ -4,7 +4,7 @@
 //! dos itens da venda — nunca linhas-marcadoras de texto entre os itens,
 //! para as somas não dependerem de filtro por descrição.
 
-use super::money::Money;
+use super::money::{Money, MoneyError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,8 @@ impl Pagamento {
 /// textos pt-BR exatos da regra; a UI só ecoa.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 pub enum PagamentoError {
+    #[error(transparent)]
+    Money(#[from] MoneyError),
     #[error("informe um valor maior que zero")]
     ValorInvalido,
     #[error("a venda já está paga")]
@@ -46,9 +48,12 @@ pub enum PagamentoError {
 
 /// Restante a pagar — nunca negativo (excedente em dinheiro é troco,
 /// não restante negativo).
-pub fn restante(total: Money, pagamentos: &[Pagamento]) -> Money {
-    let pago: i64 = pagamentos.iter().map(|p| p.valor.0).sum();
-    Money((total.0 - pago).max(0))
+pub fn restante(total: Money, pagamentos: &[Pagamento]) -> Result<Money, MoneyError> {
+    let pago = pagamentos
+        .iter()
+        .map(|p| p.valor)
+        .sum::<Result<Money, _>>()?;
+    Money::from_i128((i128::from(total.0) - i128::from(pago.0)).max(0))
 }
 
 /// Valida UM lançamento contra o total e os pagamentos já existentes.
@@ -66,34 +71,40 @@ pub fn validar_lancamento(
     if novo.valor.0 <= 0 {
         return Err(PagamentoError::ValorInvalido);
     }
-    let rest = restante(total, existentes);
+    let rest = restante(total, existentes)?;
     if rest.0 == 0 {
         return Err(PagamentoError::NadaAPagar);
     }
     if novo.forma != FormaPagamento::Dinheiro && novo.valor.0 > rest.0 {
         return Err(PagamentoError::ExcedeRestante { restante: rest });
     }
+    existentes
+        .iter()
+        .chain([novo])
+        .map(|p| p.valor)
+        .sum::<Result<Money, _>>()?;
     Ok(())
 }
 
 /// Troco devido: apenas o excedente em DINHEIRO gera troco.
 /// Pagamento exato ou insuficiente retorna None (venda não fecha).
-pub fn calcular_troco(total: Money, pagamentos: &[Pagamento]) -> Option<Money> {
-    let pago: i64 = pagamentos.iter().map(|p| p.valor.0).sum();
-    let cobertura = pago - total.0;
+pub fn calcular_troco(total: Money, pagamentos: &[Pagamento]) -> Result<Option<Money>, MoneyError> {
+    let pago = pagamentos
+        .iter()
+        .map(|p| p.valor)
+        .sum::<Result<Money, _>>()?;
+    let cobertura = i128::from(pago.0) - i128::from(total.0);
     if cobertura < 0 {
-        return None;
+        return Ok(None);
     }
     // Excedente só vira troco se houver dinheiro cobrindo-o:
     // cartão de 100 numa conta de 90 não devolve 10 em espécie.
-    let dinheiro: i64 = pagamentos
+    let dinheiro = pagamentos
         .iter()
         .filter(|p| p.forma == FormaPagamento::Dinheiro)
-        .map(|p| p.valor.0)
-        .sum();
-    let nao_dinheiro = pago - dinheiro;
-    let troco = cobertura.min(dinheiro - (total.0 - nao_dinheiro).max(0));
-    Some(Money(troco.max(0)))
+        .map(|p| p.valor)
+        .sum::<Result<Money, _>>()?;
+    Money::from_i128(cobertura.min(i128::from(dinheiro.0)).max(0)).map(Some)
 }
 
 #[cfg(test)]
@@ -108,7 +119,7 @@ mod tests {
     fn troco_dinheiro_simples() {
         // venda 8,99, pago 10,00 em dinheiro -> troco 1,01
         let troco = calcular_troco(Money::reais(8, 99), &[p(FormaPagamento::Dinheiro, 10, 0)]);
-        assert_eq!(troco, Some(Money(101)));
+        assert_eq!(troco, Ok(Some(Money(101))));
     }
 
     #[test]
@@ -118,7 +129,7 @@ mod tests {
             Money::reais(90, 0),
             &[p(FormaPagamento::CartaoCredito, 100, 0)],
         );
-        assert_eq!(troco, Some(Money(0)));
+        assert_eq!(troco, Ok(Some(Money(0))));
     }
 
     #[test]
@@ -131,20 +142,20 @@ mod tests {
                 p(FormaPagamento::CartaoDebito, 3, 99),
             ],
         );
-        assert_eq!(troco, Some(Money(0)));
+        assert_eq!(troco, Ok(Some(Money(0))));
     }
 
     #[test]
     fn insuficiente_nao_fecha() {
         let troco = calcular_troco(Money::reais(10, 0), &[p(FormaPagamento::Dinheiro, 9, 0)]);
-        assert_eq!(troco, None);
+        assert_eq!(troco, Ok(None));
     }
 
     #[test]
     fn pix_nao_gera_troco() {
         // Pix exato na conta: fecha sem troco, como cartão
         let troco = calcular_troco(Money::reais(10, 0), &[p(FormaPagamento::Pix, 10, 0)]);
-        assert_eq!(troco, Some(Money(0)));
+        assert_eq!(troco, Ok(Some(Money(0))));
     }
 
     #[test]
@@ -158,7 +169,31 @@ mod tests {
                 p(FormaPagamento::Dinheiro, 10, 0),
             ],
         );
-        assert_eq!(troco, Some(Money::reais(5, 0)));
+        assert_eq!(troco, Ok(Some(Money::reais(5, 0))));
+    }
+
+    #[test]
+    fn pagamento_misto_valida_o_primeiro_centavo_fora_da_faixa() {
+        let max = Money(i64::MAX);
+        let pix = Pagamento::novo(FormaPagamento::Pix, Money(i64::MAX - 1));
+        let dinheiro = Pagamento::novo(FormaPagamento::Dinheiro, Money(1));
+        let excedente = Pagamento::novo(FormaPagamento::Dinheiro, Money(2));
+        assert_eq!(
+            validar_lancamento(max, std::slice::from_ref(&pix), &dinheiro),
+            Ok(())
+        );
+        assert_eq!(
+            calcular_troco(max, &[pix.clone(), dinheiro]),
+            Ok(Some(Money::ZERO))
+        );
+        assert_eq!(
+            validar_lancamento(max, std::slice::from_ref(&pix), &excedente),
+            Err(PagamentoError::Money(MoneyError::Overflow))
+        );
+        assert_eq!(
+            calcular_troco(max, &[pix, excedente]),
+            Err(MoneyError::Overflow)
+        );
     }
 
     // ---- slice 06: restante e validação de lançamento ----
@@ -172,10 +207,10 @@ mod tests {
             Pagamento::novo(FormaPagamento::Dinheiro, Money(10)),
             Pagamento::novo(FormaPagamento::Pix, Money(10)),
         ];
-        assert_eq!(restante(total, &pags), Money(3));
+        assert_eq!(restante(total, &pags), Ok(Money(3)));
         // excedente não vira restante negativo
         let pags = vec![Pagamento::novo(FormaPagamento::Dinheiro, Money(50))];
-        assert_eq!(restante(total, &pags), Money::ZERO);
+        assert_eq!(restante(total, &pags), Ok(Money::ZERO));
     }
 
     #[test]
@@ -246,11 +281,11 @@ mod tests {
         let total = Money::reais(18, 99);
         let dinheiro = Pagamento::novo(FormaPagamento::Dinheiro, Money::reais(10, 50));
         assert!(validar_lancamento(total, &[], &dinheiro).is_ok());
-        let rest = restante(total, std::slice::from_ref(&dinheiro));
+        let rest = restante(total, std::slice::from_ref(&dinheiro)).unwrap();
         assert_eq!(rest, Money::reais(8, 49));
         let cartao = Pagamento::novo(FormaPagamento::CartaoCredito, rest);
         assert!(validar_lancamento(total, std::slice::from_ref(&dinheiro), &cartao).is_ok());
-        assert_eq!(restante(total, &[dinheiro, cartao]), Money::ZERO);
+        assert_eq!(restante(total, &[dinheiro, cartao]), Ok(Money::ZERO));
     }
 
     #[test]

@@ -716,10 +716,7 @@ impl PdvBridge {
         let Ok(vid) = self.rascunho_id() else {
             return;
         };
-        let restante = self
-            .view
-            .as_ref()
-            .map_or(Money::ZERO, |v| Money((v.total.0 - v.pago.0).max(0)));
+        let restante = self.view.as_ref().map_or(Money::ZERO, |v| v.restante);
         if restante.0 == 0 {
             return; // restante zero: nada
         }
@@ -740,10 +737,7 @@ impl PdvBridge {
     /// F5 da à vista / F10 do misto: só salva com restante zero; senão
     /// "faltam R$ x,xx".
     fn salvar_finalizacao(&mut self) {
-        let restante = self
-            .view
-            .as_ref()
-            .map_or(Money::ZERO, |v| Money((v.total.0 - v.pago.0).max(0)));
+        let restante = self.view.as_ref().map_or(Money::ZERO, |v| v.restante);
         if restante.0 > 0 {
             self.erro = format!("faltam {restante}");
             return;
@@ -1151,9 +1145,9 @@ impl PdvBridge {
                 .flat_map(|v| v.itens.iter())
                 .find(|i| i.item_id == item_id)
                 .map(|i| i.unit.vezes(i.qtd))
-                .ok_or(ErroServicoVenda::Venda(VendaError::ItemInexistente))?;
+                .ok_or(ErroServicoVenda::Venda(VendaError::ItemInexistente))??;
             // Qtd em milli-unidades: 1000 milli = 1% = 100 bps
-            Ok(bruto.percent_bps(q.0 / 10))
+            Ok(bruto.percent_bps(q.0 / 10)?)
         } else {
             parse_money_ptbr(t)
         }
@@ -1197,10 +1191,7 @@ impl PdvBridge {
         let valor = parse_money_ptbr(valor_txt).map_err(|e| self.falhar(e))?;
         if self.finalizacao == Finalizacao::AVista {
             // dinheiro à vista: o valor recebido tem de cobrir o total
-            let restante = self
-                .view
-                .as_ref()
-                .map_or(Money::ZERO, |v| Money((v.total.0 - v.pago.0).max(0)));
+            let restante = self.view.as_ref().map_or(Money::ZERO, |v| v.restante);
             if valor < restante {
                 return Err(self.falhar(ErroServicoVenda::Mensagem(
                     "valor recebido menor que o total — para dividir use o pagamento misto".into(),
@@ -1276,16 +1267,20 @@ impl PdvBridge {
             .servico(|s| s.venda_por_id(recibo.venda_id))
             .ok()
             .flatten();
-        self.ultimo_recibo_txt = match venda {
-            Some(v) => {
-                let doc = ReciboDocumento::de_venda(
+        let doc = venda
+            .map(|v| {
+                ReciboDocumento::de_venda(
                     &v,
                     &v.pagamentos,
                     recibo.troco,
                     &dados_estabelecimento(),
                     &self.operador.nome,
                 )
-                .com_op_uuid(op_uuid);
+            })
+            .transpose();
+        self.ultimo_recibo_txt = match doc {
+            Ok(Some(doc)) => {
+                let doc = doc.com_op_uuid(op_uuid);
                 let texto = doc.render_texto(42);
                 // Borrows sequenciais: cada RefCell morre no fim da sua
                 // linha — nunca dois borrow_mut vivos na mesma expressão.
@@ -1322,8 +1317,12 @@ impl PdvBridge {
                 }
                 texto
             }
-            None => {
+            Ok(None) => {
                 self.erro = "venda gravada; recibo indisponível".into();
+                String::new()
+            }
+            Err(e) => {
+                self.erro = format!("venda gravada; recibo indisponível: {e}");
                 String::new()
             }
         };
@@ -1588,7 +1587,7 @@ impl PdvBridge {
                 .map(|c| CanceladoLinha {
                     descricao: c.descricao.clone(),
                     qtd_txt: fmt_qtd(c.qtd),
-                    total_txt: Money(-c.total.0).to_string(),
+                    total_txt: (-c.total).map_or_else(|e| e.to_string(), |m| m.to_string()),
                 })
                 .collect();
             tela.qtd_total_txt = fmt_qtd(Qtd(v.itens.iter().map(|i| i.qtd.0).sum()));
@@ -1602,7 +1601,7 @@ impl PdvBridge {
                 .collect();
             tela.total_txt = v.total.to_string();
             tela.pago_txt = v.pago.to_string();
-            tela.restante_txt = Money((v.total.0 - v.pago.0).max(0)).to_string();
+            tela.restante_txt = v.restante.to_string();
             tela.troco_txt = v.troco.to_string();
             tela.numero_venda = if v.numero_exibido.is_empty() {
                 "—".into()
@@ -1611,7 +1610,7 @@ impl PdvBridge {
             };
             tela.status_txt = status_txt(v.status).into();
             // ---- finalização: valores das formas e sugestão ----
-            let restante = Money((v.total.0 - v.pago.0).max(0));
+            let restante = v.restante;
             let mut valores: Vec<String> = Vec::new();
             let mut forma_sel_valor = Money::ZERO;
             for idx in 0..4 {
@@ -1631,7 +1630,8 @@ impl PdvBridge {
             tela.misto_valores = valores;
             // sugestão: restante mais o que a linha da forma já tem —
             // no misto, repetir a tecla devolve sempre o restante cheio
-            tela.valor_sugerido = fmt_money_sem_simbolo(restante + forma_sel_valor);
+            tela.valor_sugerido =
+                (restante + forma_sel_valor).map_or_else(|e| e.to_string(), fmt_money_sem_simbolo);
         }
         tela
     }

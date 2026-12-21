@@ -7,10 +7,10 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::iter::Sum;
-use std::ops::{Add, AddAssign, Neg, Sub};
+use std::ops::{Add, Neg, Sub};
 use thiserror::Error;
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MoneyError {
     #[error("overflow em operação monetária")]
     Overflow,
@@ -66,18 +66,24 @@ impl Money {
             .ok_or(MoneyError::Overflow)
     }
 
+    pub(crate) fn from_i128(centavos: i128) -> Result<Money, MoneyError> {
+        i64::try_from(centavos)
+            .map(Money)
+            .map_err(|_| MoneyError::Overflow)
+    }
+
     /// total = preço * quantidade, arredondamento half-up comercial.
-    pub fn vezes(self, qtd: Qtd) -> Money {
+    pub fn vezes(self, qtd: Qtd) -> Result<Money, MoneyError> {
         // qtd em milésimos: (centavos * mil) / 1000, arredondado
         let produto = self.0 as i128 * qtd.0 as i128;
-        Money(((produto + 500) / 1000) as i64)
+        Self::from_i128((produto + 500) / 1000)
     }
 
     /// Percentual em pontos-base (100 bps = 1%). Ex.: 10% = 1000 bps.
     /// Arredondamento half-up: desconto de 10% sobre 8,99 = 0,90.
-    pub fn percent_bps(self, bps: i64) -> Money {
+    pub fn percent_bps(self, bps: i64) -> Result<Money, MoneyError> {
         let produto = self.0 as i128 * bps as i128;
-        Money(((produto + 5000) / 10_000) as i64)
+        Self::from_i128((produto + 5000) / 10_000)
     }
 
     /// Divide o valor em `n` partes cuja soma é EXATAMENTE o original.
@@ -99,46 +105,42 @@ impl Money {
 }
 
 impl Add for Money {
-    type Output = Money;
-    fn add(self, rhs: Money) -> Money {
-        Money(self.0 + rhs.0)
+    type Output = Result<Money, MoneyError>;
+    fn add(self, rhs: Money) -> Self::Output {
+        self.checked_add(rhs)
     }
 }
 
 impl Sub for Money {
-    type Output = Money;
-    fn sub(self, rhs: Money) -> Money {
-        Money(self.0 - rhs.0)
+    type Output = Result<Money, MoneyError>;
+    fn sub(self, rhs: Money) -> Self::Output {
+        self.checked_sub(rhs)
     }
 }
 
 impl Neg for Money {
-    type Output = Money;
-    fn neg(self) -> Money {
-        Money(-self.0)
+    type Output = Result<Money, MoneyError>;
+    fn neg(self) -> Self::Output {
+        self.0.checked_neg().map(Money).ok_or(MoneyError::Overflow)
     }
 }
 
-impl AddAssign for Money {
-    fn add_assign(&mut self, rhs: Money) {
-        self.0 += rhs.0;
-    }
-}
-
-impl Sum for Money {
-    fn sum<I: Iterator<Item = Money>>(iter: I) -> Money {
-        Money(iter.map(|m| m.0).sum())
+impl Sum<Money> for Result<Money, MoneyError> {
+    fn sum<I: Iterator<Item = Money>>(mut iter: I) -> Self {
+        let total = iter.try_fold(0i128, |total, m| {
+            total
+                .checked_add(i128::from(m.0))
+                .ok_or(MoneyError::Overflow)
+        })?;
+        Money::from_i128(total)
     }
 }
 
 impl fmt::Display for Money {
     /// Formato pt-BR: `R$ 1.234,56` (negativo: `-R$ 1,00`).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (sinal, v) = if self.0 < 0 {
-            ("-", -self.0)
-        } else {
-            ("", self.0)
-        };
+        let sinal = if self.0 < 0 { "-" } else { "" };
+        let v = self.0.unsigned_abs();
         let (reais, cent) = (v / 100, v % 100);
         if reais >= 1000 {
             write!(
@@ -162,20 +164,62 @@ mod tests {
     #[test]
     fn total_linha_simples() {
         let preco = Money::reais(8, 99);
-        assert_eq!(preco.vezes(Qtd::UMA), Money(899));
+        assert_eq!(preco.vezes(Qtd::UMA), Ok(Money(899)));
     }
 
     #[test]
     fn quantidade_fracionada() {
         // 2,5 un x R$ 8,99 = 22,475 -> half-up 22,48
         let preco = Money::reais(8, 99);
-        assert_eq!(preco.vezes(Qtd::miliseimos(2500)), Money(2248));
+        assert_eq!(preco.vezes(Qtd::miliseimos(2500)), Ok(Money(2248)));
     }
 
     #[test]
     fn desconto_percentual() {
         // 10% de 8,99 = 0,899 -> 0,90
-        assert_eq!(Money::reais(8, 99).percent_bps(1000), Money(90));
+        assert_eq!(Money::reais(8, 99).percent_bps(1000), Ok(Money(90)));
+    }
+
+    #[test]
+    fn escala_valida_o_primeiro_centavo_fora_da_faixa() {
+        let max = Money(i64::MAX);
+        let metade = i64::MAX / 2 + 1;
+        assert_eq!(Money(1000).vezes(Qtd(i64::MAX)), Ok(max));
+        assert_eq!(Money(2000).vezes(Qtd(metade)), Err(MoneyError::Overflow));
+        assert_eq!(max.percent_bps(10_000), Ok(max));
+        assert_eq!(Money(metade).percent_bps(20_000), Err(MoneyError::Overflow));
+    }
+
+    #[test]
+    fn operadores_validam_o_primeiro_centavo_fora_da_faixa() {
+        let max = Money(i64::MAX);
+        let min = Money(i64::MIN);
+        assert_eq!(Money(i64::MAX - 1) + Money(1), Ok(max));
+        assert_eq!(max + Money(1), Err(MoneyError::Overflow));
+        assert_eq!(Money(i64::MIN + 1) - Money(1), Ok(min));
+        assert_eq!(min - Money(1), Err(MoneyError::Overflow));
+        assert_eq!(-Money(i64::MIN + 1), Ok(max));
+        assert_eq!(-min, Err(MoneyError::Overflow));
+        assert_eq!(
+            [Money(i64::MAX - 1), Money(1)]
+                .into_iter()
+                .sum::<Result<Money, _>>(),
+            Ok(max)
+        );
+        assert_eq!(
+            [max, Money(1)].into_iter().sum::<Result<Money, _>>(),
+            Err(MoneyError::Overflow)
+        );
+        assert_eq!(
+            [max, Money(1), Money(-1)]
+                .into_iter()
+                .sum::<Result<Money, _>>(),
+            Ok(max)
+        );
+        assert_eq!(
+            std::iter::empty::<Money>().sum::<Result<Money, _>>(),
+            Ok(Money::ZERO)
+        );
     }
 
     #[test]
@@ -195,5 +239,6 @@ mod tests {
         assert_eq!(format!("{}", Money(899)), "R$ 8,99");
         assert_eq!(format!("{}", Money(123456)), "R$ 1.234,56");
         assert_eq!(format!("{}", Money(-100)), "-R$ 1,00");
+        assert_eq!(format!("{}", Money(i64::MIN)), "-R$ 92233720368547.758,08");
     }
 }

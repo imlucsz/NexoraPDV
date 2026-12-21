@@ -2,7 +2,7 @@
 //! parcial ou total, com motivo, operador e efeitos explícitos (estoque,
 //! estorno, evento) — nunca ajuste invisível direto no banco.
 
-use super::money::{Money, Qtd};
+use super::money::{Money, MoneyError, Qtd};
 use super::venda::{StatusVenda, TipoEventoVenda, Venda, VendaEvento};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DevolucaoError {
+    #[error(transparent)]
+    Money(#[from] MoneyError),
     #[error("venda não é devolvível no estado atual")]
     VendaNaoDevolvel,
     #[error("quantidade devolvida excede o vendido")]
@@ -57,9 +59,9 @@ impl Devolucao {
             return Err(DevolucaoError::VendaNaoDevolvel);
         }
         let mut devolvidos = Vec::with_capacity(itens.len());
+        let mut linhas = venda.itens.clone();
         for &(item_id, qtd) in itens {
-            let item = venda
-                .itens
+            let item = linhas
                 .iter_mut()
                 .find(|i| i.id == item_id)
                 .ok_or(DevolucaoError::ItemInexistente)?;
@@ -68,8 +70,9 @@ impl Devolucao {
                 return Err(DevolucaoError::QuantidadeExcede);
             }
             // estorno proporcional ao total líquido da linha (qtd/total * linha)
-            let proporcional =
-                Money((item.total().0 as i128 * qtd.0 as i128 / item.quantidade.0 as i128) as i64);
+            let proporcional = Money::from_i128(
+                i128::from(item.total()?.0) * i128::from(qtd.0) / i128::from(item.quantidade.0),
+            )?;
             item.qtd_devolvida = Qtd(item.qtd_devolvida.0 + qtd.0);
             devolvidos.push(ItemDevolvido {
                 item_venda_id: item_id,
@@ -78,8 +81,12 @@ impl Devolucao {
             });
         }
 
-        let valor_total: Money = devolvidos.iter().map(|i| i.valor_estorno).sum();
+        let valor_total = devolvidos
+            .iter()
+            .map(|i| i.valor_estorno)
+            .sum::<Result<Money, _>>()?;
 
+        venda.itens = linhas;
         venda.status = if venda.itens.iter().all(|i| i.qtd_devolvida == i.quantidade) {
             StatusVenda::Devolvida
         } else {

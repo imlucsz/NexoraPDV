@@ -40,6 +40,7 @@ fn enum_desconhecido(tipo: &str, valor: &str) -> ErroRepositorio {
 fn status_txt(s: StatusVenda) -> &'static str {
     match s {
         StatusVenda::Rascunho => "rascunho",
+        StatusVenda::RascunhoInvalido => "rascunho_invalido",
         StatusVenda::Finalizada => "finalizada",
         StatusVenda::Cancelada => "cancelada",
         StatusVenda::ParcialmenteDevolvida => "parcialmente_devolvida",
@@ -50,6 +51,7 @@ fn status_txt(s: StatusVenda) -> &'static str {
 fn status_de_txt(s: &str) -> Result<StatusVenda, ErroRepositorio> {
     match s {
         "rascunho" => Ok(StatusVenda::Rascunho),
+        "rascunho_invalido" => Ok(StatusVenda::RascunhoInvalido),
         "finalizada" => Ok(StatusVenda::Finalizada),
         "cancelada" => Ok(StatusVenda::Cancelada),
         "parcialmente_devolvida" => Ok(StatusVenda::ParcialmenteDevolvida),
@@ -297,7 +299,7 @@ impl RepositorioVenda for Db {
                 venda.cliente_id,
                 venda.turno_id,
                 status_txt(venda.status),
-                venda.total().0,
+                venda.total().map_err(infra)?.0,
                 venda.criada_em.timestamp(),
             ],
         )
@@ -493,6 +495,43 @@ impl RepositorioVenda for Db {
         }
     }
 
+    fn arquivar_rascunho_invalido(
+        &mut self,
+        venda_id: Uuid,
+        estacao_id: i64,
+        usuario_id: i64,
+    ) -> Result<(), ErroRepositorio> {
+        let tx = self.conn_mut().transaction().map_err(infra)?;
+        let venda_id = venda_id.to_string();
+        let alteradas = tx
+            .execute(
+                "UPDATE vendas SET status = ?1
+                 WHERE id = ?2 AND estacao_id = ?3 AND status = 'rascunho'",
+                params![
+                    status_txt(StatusVenda::RascunhoInvalido),
+                    venda_id,
+                    estacao_id
+                ],
+            )
+            .map_err(infra)?;
+        if alteradas != 0 {
+            tx.execute(
+                "INSERT INTO audit_log
+                 (ts, estacao_id, usuario_id, evento, entidade, entidade_id, payload)
+                 VALUES (?1,?2,?3,'venda.rascunho_invalido','venda',?4,?5)",
+                params![
+                    Utc::now().timestamp(),
+                    estacao_id,
+                    usuario_id,
+                    venda_id,
+                    serde_json::json!({"motivo": "valor_fora_da_faixa"}).to_string(),
+                ],
+            )
+            .map_err(infra)?;
+        }
+        tx.commit().map_err(infra)
+    }
+
     fn finalizada_por_seq(
         &self,
         estacao_id: i64,
@@ -605,7 +644,7 @@ impl RepositorioVenda for Db {
                 venda.cliente_id,
                 venda.turno_id,
                 status_txt(venda.status),
-                venda.total().0,
+                venda.total().map_err(infra)?.0,
                 troco.0,
                 venda.criada_em.timestamp(),
                 // data em que a venda conta: a alterada pelas funções
@@ -1743,7 +1782,7 @@ mod tests {
         let mut t2 = t.clone();
         let mut f2 = t2.fechamento.clone().unwrap();
         f2.valor_contado = Money(1);
-        f2.diferenca = Money(1) - f2.saldo_calculado;
+        f2.diferenca = (Money(1) - f2.saldo_calculado).unwrap();
         t2.fechamento = Some(f2);
         let resultado = db.fechar_turno(&t2, Uuid::new_v4());
         assert!(resultado.is_err());

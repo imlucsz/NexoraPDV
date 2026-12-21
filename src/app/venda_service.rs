@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use crate::domain::money::{Money, Qtd};
+use crate::domain::money::{Money, MoneyError, Qtd};
 use crate::domain::pagamento::{self, FormaPagamento, Pagamento};
 use crate::domain::permissoes::{Acao, Perfil};
 use crate::domain::produto::Produto;
@@ -88,6 +88,12 @@ pub enum ErroServicoVenda {
     Repositorio(#[from] ErroRepositorio),
 }
 
+impl From<MoneyError> for ErroServicoVenda {
+    fn from(erro: MoneyError) -> Self {
+        VendaError::from(erro).into()
+    }
+}
+
 pub struct VendaService<R>
 where
     R: RepositorioProduto + RepositorioVenda + Auditoria + ConsultaTurno,
@@ -111,8 +117,12 @@ where
 /// item guarda só a FK; o poço "ÚLTIMO ITEM" e o cancelamento por
 /// código precisam do código sem coluna nova no esquema). Cadastro
 /// incompleto não derruba a venda: o código fica vazio.
-fn view_resolvida<R: RepositorioProduto>(repo: &R, venda: &Venda, pags: &[Pagamento]) -> VendaPdv {
-    let mut view = VendaPdv::de_rascunho(venda, pags);
+fn view_resolvida<R: RepositorioProduto>(
+    repo: &R,
+    venda: &Venda,
+    pags: &[Pagamento],
+) -> Result<VendaPdv, ErroServicoVenda> {
+    let mut view = VendaPdv::de_rascunho(venda, pags)?;
     for item in &mut view.itens {
         item.codigo = repo
             .produto_por_id(item.produto_id)
@@ -120,7 +130,7 @@ fn view_resolvida<R: RepositorioProduto>(repo: &R, venda: &Venda, pags: &[Pagame
             .flatten()
             .map_or_else(String::new, |p| p.codigo);
     }
-    view
+    Ok(view)
 }
 
 impl<R> VendaService<R>
@@ -169,7 +179,7 @@ where
         // tx de finalização; rascunho não exibe número.
         venda.numero_exibido.clear();
         self.repo.salvar_rascunho(&venda)?;
-        let view = view_resolvida(&self.repo, &venda, &[]);
+        let view = view_resolvida(&self.repo, &venda, &[])?;
         self.rascunhos.insert(venda.id, (venda, Vec::new()));
         Ok(view)
     }
@@ -201,7 +211,16 @@ where
         let Some(venda) = self.repo.rascunho_aberto(ctx.estacao_id)? else {
             return Ok(None);
         };
-        let view = view_resolvida(&self.repo, &venda, &venda.pagamentos);
+        let view = match view_resolvida(&self.repo, &venda, &venda.pagamentos) {
+            Ok(view) => view,
+            Err(ErroServicoVenda::Venda(VendaError::Money(MoneyError::Overflow))) => {
+                self.repo
+                    .arquivar_rascunho_invalido(venda.id, ctx.estacao_id, ctx.usuario_id)?;
+                self.rascunhos.remove(&venda.id);
+                return Ok(None);
+            }
+            Err(erro) => return Err(erro),
+        };
         self.rascunhos.insert(venda.id, (venda, Vec::new()));
         Ok(Some(view))
     }
@@ -263,7 +282,7 @@ where
         );
         venda.adicionar_item(item, ctx.usuario_id)?;
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Desconto por item em R$ (a UI converte % -> R$; ver venda.rs).
@@ -282,12 +301,13 @@ where
             .rascunhos
             .get_mut(&venda_id)
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
-        let item = venda
+        let pos = venda
             .itens
-            .iter_mut()
-            .find(|i| i.id == item_id)
+            .iter()
+            .position(|i| i.id == item_id)
             .ok_or(ErroServicoVenda::Venda(VendaError::ItemInexistente))?;
-        let bruto = item.preco_unitario.vezes(item.quantidade);
+        let mut item = venda.itens[pos].clone();
+        let bruto = item.preco_unitario.vezes(item.quantidade)?;
         if desconto.0 < 0 || desconto > bruto {
             return Err(ErroServicoVenda::ValorInvalido(format!(
                 "desconto: {}",
@@ -295,8 +315,15 @@ where
             )));
         }
         item.desconto = desconto;
+        Venda::total_itens(
+            venda.itens[..pos]
+                .iter()
+                .chain([&item])
+                .chain(&venda.itens[pos + 1..]),
+        )?;
+        venda.itens[pos] = item;
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Exige Acao::CancelarItem. O código do produto vai no payload
@@ -324,7 +351,7 @@ where
             .map_or_else(String::new, |p| p.codigo);
         venda.cancelar_item(item_id, ctx.usuario_id, &codigo)?;
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Exige Acao::CancelarVenda — CAIXA precisa de Autorizacao de gerente
@@ -365,10 +392,10 @@ where
             .get_mut(&venda_id)
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
         let novo = Pagamento::novo(forma, valor);
-        pagamento::validar_lancamento(venda.total(), pags, &novo)?;
+        pagamento::validar_lancamento(venda.total()?, pags, &novo)?;
         pags.push(novo);
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Slice 06: define o pagamento DE UMA FORMA —
@@ -393,14 +420,14 @@ where
             // falhar, nada muda
             let sem_forma: Vec<Pagamento> =
                 pags.iter().filter(|p| p.forma != forma).cloned().collect();
-            pagamento::validar_lancamento(venda.total(), &sem_forma, &novo)?;
+            pagamento::validar_lancamento(venda.total()?, &sem_forma, &novo)?;
             pags.retain(|p| p.forma != forma);
             pags.push(novo);
         } else {
             pags.retain(|p| p.forma != forma);
         }
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Slice 06: descarta TODOS os pagamentos lançados do rascunho —
@@ -416,7 +443,7 @@ where
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
         pags.clear();
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     pub fn remover_pagamento(
@@ -436,7 +463,7 @@ where
         }
         pags.remove(indice);
         self.repo.salvar_rascunho(venda)?;
-        Ok(view_resolvida(&self.repo, venda, pags))
+        view_resolvida(&self.repo, venda, pags)
     }
 
     /// Confirma: Venda::finalizar (domínio valida cobertura/troco/crediário-
@@ -475,8 +502,8 @@ where
         let recibo = ReciboVenda {
             venda_id: venda.id,
             numero_exibido,
-            total: venda.total(),
-            pago: pags.iter().map(|p| p.valor).sum(),
+            total: venda.total()?,
+            pago: pags.iter().map(|p| p.valor).sum::<Result<Money, _>>()?,
             troco,
             pagamentos: pags.iter().map(|p| (p.forma, p.valor)).collect(),
         };
@@ -599,6 +626,21 @@ mod tests {
                 .filter(|v| v.estacao_id == estacao_id && v.status == StatusVenda::Rascunho)
                 .max_by_key(|v| v.criada_em)
                 .cloned())
+        }
+        fn arquivar_rascunho_invalido(
+            &mut self,
+            venda_id: Uuid,
+            estacao_id: i64,
+            _usuario_id: i64,
+        ) -> Result<(), ErroRepositorio> {
+            if let Some(venda) = self
+                .rascunhos
+                .get_mut(&venda_id)
+                .filter(|v| v.estacao_id == estacao_id && v.status == StatusVenda::Rascunho)
+            {
+                venda.status = StatusVenda::RascunhoInvalido;
+            }
+            Ok(())
         }
         fn finalizar(
             &mut self,
