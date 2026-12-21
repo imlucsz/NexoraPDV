@@ -487,7 +487,7 @@ component ClientesForm inherits Rectangle {
                         }
                         f-uf := NxSelect {
                             horizontal-stretch: 1;
-                            height: 44px;
+                            compacto: true;
                             rotulo: "UF";
                             opcoes: root.ufs;
                             vazio: "—";
@@ -899,7 +899,32 @@ export component ClientesScreen inherits Rectangle {
                                 horizontal-alignment: center;
                             }
                         }
-                        if linhas.length > 0 : Rectangle {
+                        if linhas.length > 0 : VerticalLayout {
+                            spacing: 0px;
+                            Rectangle {
+                            height: 24px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                Rotulo { text: "CÓDIGO"; width: 52px; font-size: 10px; }
+                                Rotulo { text: "NOME"; horizontal-stretch: 1; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "APELIDO"; width: 110px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "DOCUMENTO"; width: 140px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "TELEFONE"; width: 110px; font-size: 10px; overflow: elide; }
+                                Rotulo { text: "LIMITE"; width: 90px; font-size: 10px; horizontal-alignment: right; }
+                                Rectangle { width: 56px; }
+                            }
+                            Rectangle {
+                                x: 12px;
+                                y: parent.height - 1px;
+                                width: parent.width - 24px;
+                                height: 1px;
+                                background: Nx.line;
+                            }
+                        }
+                            Rectangle {
+                            vertical-stretch: 1;
                             clip: true;
                             // rolagem simples ancorada na seleção: a linha
                             // selecionada fica sempre visível
@@ -928,6 +953,7 @@ export component ClientesScreen inherits Rectangle {
                                     color: Nx.warn;
                                     vertical-alignment: center;
                                 }
+                            }
                             }
                         }
                     }
@@ -958,58 +984,91 @@ export component ClientesScreen inherits Rectangle {
                     spacing: 16px;
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F1"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F1"; }
+                        }
                         Text { text: "novo"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F2"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F2"; }
+                        }
                         Text { text: "todos"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F3"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F3"; }
+                        }
                         Text { text: "localizar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F4"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F4"; }
+                        }
                         Text { text: "inativar/reativar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F5"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F5"; }
+                        }
                         Text { text: "inativos"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "ENTER"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "ENTER"; }
+                        }
                         Text { text: "alterar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if !form_visivel : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "↑↓"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "↑↓"; }
+                        }
                         Text { text: "selecionar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if form_visivel && !form_somente_leitura : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F2"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F2"; }
+                        }
                         Text { text: "salvar"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if form_visivel && !form_somente_leitura : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F4"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F4"; }
+                        }
                         Text { text: "pessoa física"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     if form_visivel && !form_somente_leitura : HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "F5"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "F5"; }
+                        }
                         Text { text: "pessoa jurídica"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     HorizontalLayout {
                         spacing: 6px;
-                        KeyCap { k: "ESC"; }
+                        VerticalLayout {
+                            alignment: center;
+                            KeyCap { k: "ESC"; }
+                        }
                         Text { text: form_visivel ? "cancelar" : "início"; font-family: Nx.f-body; font-size: 12px; color: Nx.fg-muted; vertical-alignment: center; }
                     }
                     Rectangle { width: 8px; }
