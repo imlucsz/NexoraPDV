@@ -541,9 +541,10 @@ impl Sessao {
         let dados = match f.campos.para_dados() {
             Ok(d) => d,
             Err((campo, msg)) => {
-                let f = self.clientes.form.as_mut().expect("form aberto");
-                f.erro = msg;
-                f.campo_erro = campo;
+                if let Some(f) = self.clientes.form.as_mut() {
+                    f.erro = msg;
+                    f.campo_erro = campo;
+                }
                 return;
             }
         };
@@ -584,9 +585,10 @@ impl Sessao {
                     clientes::ErroCliente::DocumentoDuplicado => ("documento", e.to_string()),
                     _ => ("", e.to_string()),
                 };
-                let f = self.clientes.form.as_mut().expect("form aberto");
-                f.erro = msg;
-                f.campo_erro = campo.to_string();
+                if let Some(f) = self.clientes.form.as_mut() {
+                    f.erro = msg;
+                    f.campo_erro = campo.to_string();
+                }
             }
         }
     }
