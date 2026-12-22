@@ -24,7 +24,7 @@ use crate::domain::pagamento::{FormaPagamento, Pagamento};
 use crate::domain::produto::Produto;
 use crate::domain::venda::{ItemVenda, StatusVenda, TipoEventoVenda, Venda, VendaEvento};
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::fmt::Display;
 use uuid::Uuid;
 
@@ -279,9 +279,13 @@ impl RepositorioVenda for Db {
     /// substituídos. `op_uuid` fica como placeholder = venda.id até a
     /// finalização, quando o op_uuid real da operação é gravado.
     /// No-op silencioso se a venda já saiu de rascunho (não regride status).
-    fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio> {
-        let status_atual: Option<String> = self
-            .conn()
+    fn salvar_rascunho_com_auditoria(
+        &mut self,
+        venda: &Venda,
+        auditoria: Option<EventoAuditoria>,
+    ) -> Result<(), ErroRepositorio> {
+        let tx = self.conn_mut().transaction().map_err(infra)?;
+        let status_atual: Option<String> = tx
             .query_row(
                 "SELECT status FROM vendas WHERE id = ?1",
                 [venda.id.to_string()],
@@ -293,7 +297,9 @@ impl RepositorioVenda for Db {
             return Ok(());
         }
 
-        let tx = self.conn_mut().transaction().map_err(infra)?;
+        if let Some(evento) = auditoria {
+            gravar_auditoria(&tx, evento)?;
+        }
         tx.execute(
             "INSERT INTO vendas
              (id, op_uuid, estacao_id, vendedor_id, cliente_id, turno_id,
@@ -811,26 +817,29 @@ impl RepositorioVenda for Db {
 
 // ---------------------------------------------------------------- Auditoria
 
+fn gravar_auditoria(conn: &Connection, ev: EventoAuditoria) -> Result<(), ErroRepositorio> {
+    conn.execute(
+        "INSERT INTO audit_log
+         (ts, estacao_id, usuario_id, evento, entidade, entidade_id, payload)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![
+            Utc::now().timestamp(),
+            ev.estacao_id,
+            ev.usuario_id,
+            ev.evento,
+            ev.entidade,
+            ev.entidade_id,
+            ev.payload.to_string(),
+        ],
+    )
+    .map_err(infra)?;
+    Ok(())
+}
+
 impl Auditoria for Db {
     /// Append-only; uma linha por chamada (tx implícita do execute).
     fn registrar(&mut self, ev: EventoAuditoria) -> Result<(), ErroRepositorio> {
-        self.conn()
-            .execute(
-                "INSERT INTO audit_log
-                 (ts, estacao_id, usuario_id, evento, entidade, entidade_id, payload)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    Utc::now().timestamp(),
-                    ev.estacao_id,
-                    ev.usuario_id,
-                    ev.evento,
-                    ev.entidade,
-                    ev.entidade_id,
-                    ev.payload.to_string(),
-                ],
-            )
-            .map_err(infra)?;
-        Ok(())
+        gravar_auditoria(self.conn(), ev)
     }
 }
 

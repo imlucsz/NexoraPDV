@@ -4,9 +4,9 @@ use common::*;
 use nexora_app::app::config::{salvar, AlteracaoConfig, ErroConfig, RepositorioConfig};
 use nexora_app::app::portas::{RepositorioImpressao, RepositorioVenda, StatusImpressao};
 use nexora_app::app::sessao::{DialogoSessao, Sessao};
-use nexora_app::app::venda_service::ErroServicoVenda;
+use nexora_app::app::venda_service::{Autorizacao, ErroServicoVenda};
 use nexora_app::domain::config::{AcimaDoTeto, ConfigGeral, Empresa, LarguraCupom, Percentual};
-use nexora_app::domain::money::Money;
+use nexora_app::domain::money::{Money, Qtd};
 use nexora_app::domain::permissoes::Perfil;
 use serde_json::Value;
 
@@ -147,6 +147,66 @@ fn recusa_acima_do_teto_ou_exige_credencial_superior() {
         [], |r| r.get(0),
     ).unwrap();
     assert_eq!(autorizacoes, 1);
+}
+
+#[test]
+fn falha_ao_gravar_desconto_nao_deixa_autorizacao_concedida() {
+    let (tmp, mut db) = TempDb::novo();
+    produto_padrao(&db);
+    let c = ctx(1, 100, Perfil::Caixa);
+    let gerente = ctx(1, 200, Perfil::Gerente);
+    let config = ConfigGeral {
+        teto_desconto: Percentual::try_from(1_000).unwrap(),
+        acima_do_teto: AcimaDoTeto::PedirGerente,
+        ..ConfigGeral::default()
+    };
+    salvar(&mut db, &gerente, AlteracaoConfig::Gerais(config)).unwrap();
+
+    let mut svc = venda_de_teste(tmp.conexao());
+    let venda_id = svc.iniciar_venda(&c, None).unwrap().id;
+    let item_id = svc
+        .adicionar_item(&c, venda_id, "7891000100103", Qtd::UMA, None, None)
+        .unwrap()
+        .itens[0]
+        .item_id;
+    let auth = Autorizacao {
+        autorizante_id: gerente.usuario_id,
+        perfil: gerente.perfil,
+    };
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER falha_desconto BEFORE INSERT ON venda_itens
+             WHEN NEW.desconto > 0
+             BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;",
+        )
+        .unwrap();
+
+    assert!(matches!(
+        svc.aplicar_desconto_item(&c, venda_id, item_id, Money(200), Some(&auth)),
+        Err(ErroServicoVenda::Repositorio(_))
+    ));
+    assert_eq!(
+        db.carregar_venda(venda_id).unwrap().unwrap().itens[0].desconto,
+        Money::ZERO
+    );
+    let concessoes: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log
+             WHERE evento = 'autorizacao.concedida' AND entidade_id = ?1",
+            [venda_id.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(concessoes, 0);
+
+    db.conn()
+        .execute_batch("DROP TRIGGER falha_desconto")
+        .unwrap();
+    let view = svc
+        .adicionar_item(&c, venda_id, "7891000100103", Qtd::UMA, None, None)
+        .unwrap();
+    assert_eq!(view.total, Money(1798));
 }
 
 #[test]

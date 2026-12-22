@@ -329,6 +329,7 @@ where
                 .chain(&venda.itens[pos + 1..]),
         )?;
         let config = self.repo.config_venda()?;
+        let mut auditoria = None;
         if desconto.acima_do_teto(bruto, config.teto_desconto)? {
             if config.acima_do_teto == AcimaDoTeto::Recusar {
                 return Err(ErroServicoVenda::DescontoAcimaDoTeto {
@@ -338,7 +339,7 @@ where
             if !crate::domain::permissoes::pode(ctx.perfil, Acao::AutorizarDescontoAcimaDoTeto) {
                 let acao = Acao::AutorizarDescontoAcimaDoTeto;
                 let auth = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
-                self.repo.registrar(EventoAuditoria {
+                let evento = EventoAuditoria {
                     estacao_id: ctx.estacao_id,
                     usuario_id: auth.map_or(ctx.usuario_id, |a| a.autorizante_id),
                     evento: if auth.is_some() {
@@ -354,15 +355,18 @@ where
                         "autorizante_id": auth.map(|a| a.autorizante_id),
                         "item_id": item_id,
                     }),
-                })?;
+                };
                 if auth.is_none() {
+                    self.repo.registrar(evento)?;
                     return Err(ErroServicoVenda::NaoAutorizado { acao });
                 }
+                auditoria = Some(evento);
             }
         }
         let mut atualizada = venda.clone();
         atualizada.itens[pos] = item;
-        self.repo.salvar_rascunho(&atualizada)?;
+        self.repo
+            .salvar_rascunho_com_auditoria(&atualizada, auditoria)?;
         *venda = atualizada;
         view_resolvida(&self.repo, venda, pags)
     }
@@ -672,11 +676,18 @@ mod tests {
         fn ultima_finalizada(&self, _estacao_id: i64) -> Result<Option<Venda>, ErroRepositorio> {
             Ok(None)
         }
-        fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio> {
+        fn salvar_rascunho_com_auditoria(
+            &mut self,
+            venda: &Venda,
+            auditoria: Option<EventoAuditoria>,
+        ) -> Result<(), ErroRepositorio> {
             if std::mem::take(&mut self.falhar_proximo_rascunho) {
                 return Err(ErroRepositorio::Infra("falha de gravação".into()));
             }
             self.rascunhos.insert(venda.id, venda.clone());
+            if let Some(evento) = auditoria {
+                self.registrar(evento)?;
+            }
             Ok(())
         }
         fn carregar_venda(&self, id: Uuid) -> Result<Option<Venda>, ErroRepositorio> {
