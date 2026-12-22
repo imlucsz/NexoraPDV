@@ -70,7 +70,10 @@ component CampoLeitura inherits Rectangle {
 component CampoEdicao inherits Rectangle {
     in property <ProdutoCampoUi> campo;
     in property <bool> focado;
+    in property <int> fechar-lista-rev;
     callback alterou(string, int);
+    callback lista-alterada(bool);
+    private property <bool> lista-aberta: seletor.aberta;
     forward-focus: entrada;
     height: 44px;
 
@@ -79,6 +82,8 @@ component CampoEdicao inherits Rectangle {
         else { entrada.focus(); }
     }
     changed focado => { if focado { focar(); } }
+    changed fechar-lista-rev => { if seletor.aberta { seletor.fechar(); } }
+    changed lista-aberta => { lista-alterada(lista-aberta); }
     init => { if focado { focar(); } }
 
     seletor := NxSelect {
@@ -209,6 +214,8 @@ export component ProdutosScreen inherits Rectangle {
     private property <int> modo: dados.autorizacao != "" ? 4 : dados.confirma-descarte ? 3 :
         dados.auxiliar-visivel ? 2 : dados.form-visivel ? 1 : 0;
     private property <bool> foco-form: false;
+    private property <bool> lista-aberta: false;
+    private property <int> fechar-lista-rev: 0;
 
     background: Nx.bg;
 
@@ -216,6 +223,7 @@ export component ProdutosScreen inherits Rectangle {
     changed foco-busca => { if modo == 0 { busca.focar-selecionando(); } }
     changed modo => {
         foco-form = false;
+        if !dados.form-visivel { lista-aberta = false; }
         foco.running = true;
     }
     private property <int> form-rev: dados.form-rev;
@@ -234,7 +242,14 @@ export component ProdutosScreen inherits Rectangle {
         width: 100%;
         height: 100%;
         capture-key-pressed(event) => {
-            if event.text == Key.Escape { root.tecla("ESC"); return accept; }
+            if event.text == Key.Escape {
+                if modo == 1 && lista-aberta {
+                    fechar-lista-rev += 1;
+                } else {
+                    root.tecla("ESC");
+                }
+                return accept;
+            }
             if modo == 4 { return reject; }
             if modo == 1 {
                 if event.text == Key.F2 { root.tecla("F2"); return accept; }
@@ -350,7 +365,9 @@ export component ProdutosScreen inherits Rectangle {
                             z: 20 - i;
                             campo: campo;
                             focado: root.foco-form && root.campo-alvo == i;
+                            fechar-lista-rev: root.fechar-lista-rev;
                             alterou(t, n) => { root.campo-editado(i, t, n); }
+                            lista-alterada(aberta) => { root.lista-aberta = aberta; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
