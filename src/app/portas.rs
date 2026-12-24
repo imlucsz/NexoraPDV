@@ -34,7 +34,15 @@ pub trait RepositorioVenda {
     fn config_venda(&self) -> Result<crate::domain::config::ConfigGeral, ErroRepositorio>;
     /// Upsert do rascunho (venda + itens). Permite crash-recovery
     /// (critério de aceite do slice).
-    fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio>;
+    fn salvar_rascunho(&mut self, venda: &Venda) -> Result<(), ErroRepositorio> {
+        self.salvar_rascunho_com_auditoria(venda, None)
+    }
+    /// Grava o rascunho e a auditoria opcional na mesma transação.
+    fn salvar_rascunho_com_auditoria(
+        &mut self,
+        venda: &Venda,
+        auditoria: Option<EventoAuditoria>,
+    ) -> Result<(), ErroRepositorio>;
     fn carregar_venda(&self, id: Uuid) -> Result<Option<Venda>, ErroRepositorio>;
     /// Rascunho mais recente da estação (reabertura pós-crash).
     fn rascunho_aberto(&self, estacao_id: i64) -> Result<Option<Venda>, ErroRepositorio>;

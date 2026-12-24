@@ -495,7 +495,14 @@ mod tests {
         fn ultima_finalizada(&self, _estacao_id: i64) -> Result<Option<Venda>, ErroRepositorio> {
             Ok(None)
         }
-        fn salvar_rascunho(&mut self, _venda: &Venda) -> Result<(), ErroRepositorio> {
+        fn salvar_rascunho_com_auditoria(
+            &mut self,
+            _venda: &Venda,
+            auditoria: Option<EventoAuditoria>,
+        ) -> Result<(), ErroRepositorio> {
+            if let Some(evento) = auditoria {
+                self.registrar(evento)?;
+            }
             Ok(())
         }
         fn carregar_venda(&self, _id: Uuid) -> Result<Option<Venda>, ErroRepositorio> {
