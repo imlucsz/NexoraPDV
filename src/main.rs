@@ -681,9 +681,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = AppWindow::new()?;
     app.global::<Fx>()
         .set_aprimorado(nivel == NivelVisual::Aprimorado);
+    conectar_janela(&app, &sessao);
+    app.run()
+}
+
+fn conectar_janela(app: &AppWindow, sessao: &Rc<RefCell<Sessao>>) {
     // catÃ¡logo fixo de menus: aplicado UMA vez no boot (ver modelo_menus)
     app.set_menus(modelo_menus());
-    produtos_ui::conectar(&app, &sessao);
+    produtos_ui::conectar(app, sessao);
 
     // Cada callback: borrow_mut curto -> mÃ©todo da sessao/bridge ->
     // drop do borrow -> setters Slint (nada de borrow vivo entre
@@ -1178,6 +1183,168 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    pos_callback(&app, &sessao);
-    app.run()
+    pos_callback(app, sessao);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
+    use slint::{ComponentHandle, LogicalSize, Model, SharedString};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, Once};
+    use std::time::Duration;
+
+    static RELOGIO_MS: AtomicU64 = AtomicU64::new(0);
+    static PLATAFORMA_INIT: Once = Once::new();
+    static TRAVA_JANELA: Mutex<()> = Mutex::new(());
+
+    struct PlataformaTeste;
+
+    impl Platform for PlataformaTeste {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            let janela = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+            janela.set_size(slint::PhysicalSize::new(1366, 720));
+            Ok(janela)
+        }
+
+        fn duration_since_start(&self) -> Duration {
+            Duration::from_millis(RELOGIO_MS.load(Ordering::Relaxed))
+        }
+    }
+
+    struct BancoTemp(PathBuf);
+
+    impl BancoTemp {
+        fn novo() -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("nexora_slint_smoke_{}.db", uuid::Uuid::new_v4()));
+            Self(path)
+        }
+    }
+
+    impl Drop for BancoTemp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+            let _ = std::fs::remove_file(format!("{}-wal", self.0.display()));
+            let _ = std::fs::remove_file(format!("{}-shm", self.0.display()));
+        }
+    }
+
+    fn garantir_plataforma_teste() {
+        PLATAFORMA_INIT.call_once(|| {
+            slint::platform::set_platform(Box::new(PlataformaTeste))
+                .expect("plataforma headless de teste");
+        });
+    }
+
+    fn avancar_tempo(ms: u64) {
+        RELOGIO_MS.fetch_add(ms, Ordering::Relaxed);
+        slint::platform::update_timers_and_animations();
+    }
+
+    fn enviar_tecla(app: &AppWindow, texto: SharedString) {
+        app.window().dispatch_event(WindowEvent::KeyPressed {
+            text: texto.clone(),
+        });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: texto });
+    }
+
+    fn digitar(app: &AppWindow, texto: &str) {
+        for ch in texto.chars() {
+            enviar_tecla(app, ch.to_string().into());
+        }
+    }
+
+    #[test]
+    fn pdv_contrato_slint_foco_inclusao_confirmacao_e_retorno() {
+        let _guard = TRAVA_JANELA.lock().unwrap_or_else(|e| e.into_inner());
+        garantir_plataforma_teste();
+
+        let tmp = BancoTemp::novo();
+        let sessao = Rc::new(RefCell::new(
+            Sessao::abrir(&tmp.0, true).expect("sessao demo"),
+        ));
+        let app = AppWindow::new().expect("app window");
+        conectar_janela(&app, &sessao);
+        app.show().expect("show headless");
+        app.window().dispatch_event(WindowEvent::Resized {
+            size: LogicalSize::new(1366.0, 720.0),
+        });
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        avancar_tempo(50);
+
+        // Login -> Início -> Vender -> abre turno 1 e entra no PDV.
+        app.invoke_entrar("gerente".into(), "9999".into());
+        assert_eq!(app.get_sessao_tela(), "inicio");
+        app.invoke_abrir_modulo("vender".into());
+        assert_eq!(app.get_sessao_tela(), "pdv");
+        assert!(app.get_entrada_visivel());
+        app.invoke_entrada_escolher_turno(1);
+        app.invoke_entrada_prosseguir("0".into());
+        assert!(!app.get_entrada_visivel());
+
+        // Timer foco-retorno (60ms) coloca o foco inicial no campo de busca.
+        avancar_tempo(100);
+
+        // 1. Foco inicial + 2. Inclusão de item via teclado (código + Enter).
+        digitar(&app, "7894900011517");
+        assert!(
+            app.get_sugestoes().row_count() >= 1,
+            "campo de busca deveria estar focado e disparar buscar()"
+        );
+        enviar_tecla(&app, Key::Return.into());
+        assert_eq!(app.get_itens().row_count(), 1);
+        assert_eq!(
+            app.get_itens().row_data(0).expect("item 0").codigo,
+            "7894900011517"
+        );
+        assert_ne!(app.get_total_txt(), "R$ 0,00");
+
+        // 3. Confirmação via atalho F2: ESC desiste sem perder a venda;
+        //    F2 + Enter confirma o cancelamento.
+        enviar_tecla(&app, Key::F2.into());
+        assert_eq!(app.get_confirmacao(), "cancelar-venda");
+        assert_eq!(app.get_confirmacao_txt(), "Cancelar esta venda?");
+
+        enviar_tecla(&app, Key::Escape.into());
+        assert_eq!(app.get_confirmacao(), "");
+        assert_eq!(app.get_itens().row_count(), 1);
+
+        enviar_tecla(&app, Key::F2.into());
+        assert_eq!(app.get_confirmacao(), "cancelar-venda");
+        enviar_tecla(&app, Key::Return.into());
+        assert_eq!(app.get_confirmacao(), "");
+        assert_eq!(app.get_itens().row_count(), 0);
+        assert_eq!(app.get_aviso_txt(), "Venda cancelada.");
+
+        // 4. Retorno do foco após confirmação: digitar novo código + Enter
+        //    inclui o item direto, sem refoco manual.
+        digitar(&app, "7891000100103");
+        assert!(
+            app.get_sugestoes().row_count() >= 1,
+            "foco deveria permanecer no campo de busca após a confirmação"
+        );
+        enviar_tecla(&app, Key::Return.into());
+        assert_eq!(app.get_itens().row_count(), 1);
+        assert_eq!(
+            app.get_itens().row_data(0).expect("item 0").codigo,
+            "7891000100103"
+        );
+
+        // Retorno do foco após fechar camada de finalização (F1 -> ESC).
+        enviar_tecla(&app, Key::F1.into());
+        assert_eq!(app.get_finalizacao(), "tipo");
+        enviar_tecla(&app, Key::Escape.into());
+        assert_eq!(app.get_finalizacao(), "");
+        avancar_tempo(50);
+
+        digitar(&app, "7894900011517");
+        enviar_tecla(&app, Key::Return.into());
+        assert_eq!(app.get_itens().row_count(), 2);
+    }
 }
