@@ -360,8 +360,10 @@ where
                 }
             }
         }
-        venda.itens[pos] = item;
-        self.repo.salvar_rascunho(venda)?;
+        let mut atualizada = venda.clone();
+        atualizada.itens[pos] = item;
+        self.repo.salvar_rascunho(&atualizada)?;
+        *venda = atualizada;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -388,8 +390,10 @@ where
             .find(|i| i.id == item_id)
             .and_then(|i| self.repo.produto_por_id(i.produto_id).ok().flatten())
             .map_or_else(String::new, |p| p.codigo);
-        venda.cancelar_item(item_id, ctx.usuario_id, &codigo)?;
-        self.repo.salvar_rascunho(venda)?;
+        let mut atualizada = venda.clone();
+        atualizada.cancelar_item(item_id, ctx.usuario_id, &codigo)?;
+        self.repo.salvar_rascunho(&atualizada)?;
+        *venda = atualizada;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -432,8 +436,10 @@ where
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
         let novo = Pagamento::novo(forma, valor);
         pagamento::validar_lancamento(venda.total()?, pags, &novo)?;
-        pags.push(novo);
+        let mut atualizados = pags.clone();
+        atualizados.push(novo);
         self.repo.salvar_rascunho(venda)?;
+        *pags = atualizados;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -452,20 +458,18 @@ where
             .rascunhos
             .get_mut(&venda_id)
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
+        let mut atualizados: Vec<Pagamento> =
+            pags.iter().filter(|p| p.forma != forma).cloned().collect();
         if let Some(v) = valor {
             let novo = Pagamento::novo(forma, v);
             // valida ANTES de mexer na lista: existentes sem a linha da
             // mesma forma (ela é substituída, não somada) — se a validação
             // falhar, nada muda
-            let sem_forma: Vec<Pagamento> =
-                pags.iter().filter(|p| p.forma != forma).cloned().collect();
-            pagamento::validar_lancamento(venda.total()?, &sem_forma, &novo)?;
-            pags.retain(|p| p.forma != forma);
-            pags.push(novo);
-        } else {
-            pags.retain(|p| p.forma != forma);
+            pagamento::validar_lancamento(venda.total()?, &atualizados, &novo)?;
+            atualizados.push(novo);
         }
         self.repo.salvar_rascunho(venda)?;
+        *pags = atualizados;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -480,8 +484,9 @@ where
             .rascunhos
             .get_mut(&venda_id)
             .ok_or(ErroServicoVenda::VendaNaoEncontrada)?;
-        pags.clear();
+        let atualizados = Vec::new();
         self.repo.salvar_rascunho(venda)?;
+        *pags = atualizados;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -500,8 +505,10 @@ where
                 "índice de pagamento: {indice}"
             )));
         }
-        pags.remove(indice);
+        let mut atualizados = pags.clone();
+        atualizados.remove(indice);
         self.repo.salvar_rascunho(venda)?;
+        *pags = atualizados;
         view_resolvida(&self.repo, venda, pags)
     }
 
@@ -791,6 +798,135 @@ mod tests {
         let gravada = s.venda_por_id(vid).unwrap().unwrap();
         assert_eq!(gravada.itens, s.rascunhos[&vid].0.itens);
         assert_eq!(gravada.eventos.len(), eventos.len() + 1);
+    }
+
+    fn venda_com_pagamentos(s: &mut VendaService<FakeRepo>, c: &OpContexto) -> Uuid {
+        let vid = venda_com_coca(s, c);
+        s.adicionar_pagamento(c, vid, FormaPagamento::Dinheiro, Money(200))
+            .unwrap();
+        s.adicionar_pagamento(c, vid, FormaPagamento::Pix, Money(300))
+            .unwrap();
+        vid
+    }
+
+    fn repetir_apos_falha_ao_gravar_rascunho(
+        s: &mut VendaService<FakeRepo>,
+        vid: Uuid,
+        mut operacao: impl FnMut(&mut VendaService<FakeRepo>) -> Result<VendaPdv, ErroServicoVenda>,
+    ) -> VendaPdv {
+        let (antes, pagamentos) = s.rascunhos[&vid].clone();
+        s.repo.falhar_proximo_rascunho = true;
+
+        assert!(matches!(
+            operacao(s),
+            Err(ErroServicoVenda::Repositorio(ErroRepositorio::Infra(_)))
+        ));
+        let (venda, pags) = &s.rascunhos[&vid];
+        assert_eq!(venda.itens, antes.itens);
+        assert_eq!(pags, &pagamentos);
+        assert_eq!(venda.eventos, antes.eventos);
+
+        let view = operacao(s).unwrap();
+        assert_eq!(s.rascunhos[&vid].1, view.pagamentos);
+        view
+    }
+
+    #[test]
+    fn cancelar_item_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Gerente);
+        let vid = venda_com_pagamentos(&mut s, &c);
+        let item_id = s.rascunhos[&vid].0.itens[0].id;
+        let eventos = s.rascunhos[&vid].0.eventos.len();
+
+        let view = repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| {
+            s.cancelar_item(&c, vid, item_id, None)
+        });
+        assert!(view.itens.is_empty());
+        assert_eq!(view.cancelados.len(), 1);
+        let gravada = s.venda_por_id(vid).unwrap().unwrap();
+        assert!(gravada.itens.is_empty());
+        assert_eq!(gravada.eventos.len(), eventos + 1);
+        assert_eq!(gravada.eventos, s.rascunhos[&vid].0.eventos);
+    }
+
+    #[test]
+    fn aplicar_desconto_item_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Gerente);
+        let vid = venda_com_pagamentos(&mut s, &c);
+        let item_id = s.rascunhos[&vid].0.itens[0].id;
+
+        let view = repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| {
+            s.aplicar_desconto_item(&c, vid, item_id, Money(100), None)
+        });
+        assert_eq!(view.total, Money(799));
+        let gravada = s.venda_por_id(vid).unwrap().unwrap();
+        assert_eq!(gravada.itens[0].desconto, Money(100));
+        assert_eq!(gravada.itens, s.rascunhos[&vid].0.itens);
+    }
+
+    #[test]
+    fn adicionar_pagamento_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = venda_com_pagamentos(&mut s, &c);
+        let mut esperados = s.rascunhos[&vid].1.clone();
+        esperados.push(Pagamento::novo(FormaPagamento::CartaoDebito, Money(100)));
+
+        let view = repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| {
+            s.adicionar_pagamento(&c, vid, FormaPagamento::CartaoDebito, Money(100))
+        });
+        assert_eq!(view.pagamentos, esperados);
+    }
+
+    #[test]
+    fn definir_pagamento_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = venda_com_pagamentos(&mut s, &c);
+        let dinheiro = Pagamento::novo(FormaPagamento::Dinheiro, Money(200));
+
+        let view = repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| {
+            s.definir_pagamento(&c, vid, FormaPagamento::Pix, Some(Money(400)))
+        });
+        assert_eq!(
+            view.pagamentos,
+            [
+                dinheiro.clone(),
+                Pagamento::novo(FormaPagamento::Pix, Money(400))
+            ]
+        );
+
+        let view = repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| {
+            s.definir_pagamento(&c, vid, FormaPagamento::Pix, None)
+        });
+        assert_eq!(view.pagamentos, [dinheiro]);
+    }
+
+    #[test]
+    fn descartar_pagamentos_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = venda_com_pagamentos(&mut s, &c);
+
+        let view =
+            repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| s.descartar_pagamentos(&c, vid));
+        assert!(view.pagamentos.is_empty());
+    }
+
+    #[test]
+    fn remover_pagamento_novamente_apos_falha_ao_gravar_rascunho() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let vid = venda_com_pagamentos(&mut s, &c);
+
+        let view =
+            repetir_apos_falha_ao_gravar_rascunho(&mut s, vid, |s| s.remover_pagamento(&c, vid, 0));
+        assert_eq!(
+            view.pagamentos,
+            [Pagamento::novo(FormaPagamento::Pix, Money(300))]
+        );
     }
 
     #[test]
