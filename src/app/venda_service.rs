@@ -137,6 +137,14 @@ fn view_resolvida<R: RepositorioProduto>(
     Ok(view)
 }
 
+
+/// Como o produto da inclusão é resolvido — texto digitado/bipado ou o
+/// ID vindo da sugestão escolhida na busca por nome.
+enum BuscaProduto<'a> {
+    Codigo(&'a str),
+    Id(i64),
+}
+
 impl<R> VendaService<R>
 where
     R: RepositorioProduto + RepositorioVenda + Auditoria + ConsultaTurno,
@@ -247,6 +255,35 @@ where
         preco_override: Option<Money>,
         auth: Option<&Autorizacao>,
     ) -> Result<VendaPdv, ErroServicoVenda> {
+        self.adicionar_item_resolvendo(ctx, venda_id, BuscaProduto::Codigo(codigo), quantidade, preco_override, auth)
+    }
+
+    /// Inclusão pelo ID do cadastro — caminho da sugestão escolhida na
+    /// busca por nome, onde o texto digitado não é código de nada.
+    pub fn adicionar_item_por_id(
+        &mut self,
+        ctx: &OpContexto,
+        venda_id: Uuid,
+        produto_id: i64,
+        quantidade: Qtd,
+        preco_override: Option<Money>,
+        auth: Option<&Autorizacao>,
+    ) -> Result<VendaPdv, ErroServicoVenda> {
+        self.adicionar_item_resolvendo(ctx, venda_id, BuscaProduto::Id(produto_id), quantidade, preco_override, auth)
+    }
+
+    /// Corpo único das duas inclusões — a ordem das checagens não muda:
+    /// caixa aberto -> autorização de preço -> quantidade -> resolver o
+    /// produto -> ativo -> estoque -> gravação atômica do rascunho.
+    fn adicionar_item_resolvendo(
+        &mut self,
+        ctx: &OpContexto,
+        venda_id: Uuid,
+        busca: BuscaProduto<'_>,
+        quantidade: Qtd,
+        preco_override: Option<Money>,
+        auth: Option<&Autorizacao>,
+    ) -> Result<VendaPdv, ErroServicoVenda> {
         self.exigir_caixa_aberto(ctx)?;
         if preco_override.is_some() {
             exigir(ctx, Acao::AlterarPrecoItem, auth, "venda", &mut self.repo)
@@ -258,14 +295,27 @@ where
                 quantidade.0
             )));
         }
-        let produto = self.repo.produto_por_codigo(codigo)?.ok_or_else(|| {
-            ErroServicoVenda::ProdutoNaoEncontrado {
-                termo: codigo.to_string(),
+        let produto = match busca {
+            BuscaProduto::Codigo(codigo) => {
+                self.repo.produto_por_codigo(codigo)?.ok_or_else(|| {
+                    ErroServicoVenda::ProdutoNaoEncontrado {
+                        termo: codigo.to_string(),
+                    }
+                })?
             }
-        })?;
+            BuscaProduto::Id(id) => self.repo.produto_por_id(id)?.ok_or_else(|| {
+                ErroServicoVenda::ProdutoNaoEncontrado {
+                    termo: format!("{id:05}"),
+                }
+            })?,
+        };
         if !produto.ativo {
             return Err(ErroServicoVenda::ProdutoInativo {
-                codigo: produto.codigo,
+                codigo: if produto.codigo.is_empty() {
+                    produto.descricao.clone()
+                } else {
+                    produto.codigo
+                },
             });
         }
         if !self.config.permite_estoque_negativo && produto.estoque.0 < quantidade.0 {
@@ -338,14 +388,16 @@ where
             }
             if !crate::domain::permissoes::pode(ctx.perfil, Acao::AutorizarDescontoAcimaDoTeto) {
                 let acao = Acao::AutorizarDescontoAcimaDoTeto;
-                let auth = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
+                let autorizado = auth.filter(|a| crate::domain::permissoes::pode(a.perfil, acao));
                 let evento = EventoAuditoria {
                     estacao_id: ctx.estacao_id,
-                    usuario_id: auth.map_or(ctx.usuario_id, |a| a.autorizante_id),
-                    evento: if auth.is_some() {
+                    usuario_id: autorizado.map_or(ctx.usuario_id, |a| a.autorizante_id),
+                    evento: if autorizado.is_some() {
                         "autorizacao.concedida"
-                    } else {
+                    } else if auth.is_some() {
                         "autorizacao.negada"
+                    } else {
+                        "autorizacao.solicitada"
                     },
                     entidade: Some("venda"),
                     entidade_id: Some(venda_id.to_string()),
@@ -356,7 +408,7 @@ where
                         "item_id": item_id,
                     }),
                 };
-                if auth.is_none() {
+                if autorizado.is_none() {
                     self.repo.registrar(evento)?;
                     return Err(ErroServicoVenda::NaoAutorizado { acao });
                 }
@@ -1128,5 +1180,52 @@ mod tests {
             s.adicionar_item(&c, view.id, "000", Qtd::UMA, None, None),
             Err(ErroServicoVenda::ProdutoNaoEncontrado { .. })
         ));
+    }
+
+    #[test]
+    fn adicionar_item_por_id_adiciona() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let view = s.iniciar_venda(&c, None).unwrap();
+        let v = s
+            .adicionar_item_por_id(&c, view.id, 1, Qtd::unidades(2), None, None)
+            .unwrap();
+        assert_eq!(v.itens.len(), 1);
+        assert_eq!(v.itens[0].produto_id, 1);
+    }
+
+    #[test]
+    fn adicionar_item_por_id_inativo_nomeia_pela_descricao() {
+        // produto sem nenhum código: a recusa não pode sair vazia
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        s.repo.produtos.push(Produto {
+            id: 2,
+            codigo: String::new(),
+            descricao: "PAO FRANCES".into(),
+            preco: Money::reais(0, 75),
+            estoque: Qtd::unidades(5),
+            ativo: false,
+        });
+        let view = s.iniciar_venda(&c, None).unwrap();
+        match s.adicionar_item_por_id(&c, view.id, 2, Qtd::UMA, None, None) {
+            Err(ErroServicoVenda::ProdutoInativo { codigo }) => {
+                assert_eq!(codigo, "PAO FRANCES");
+            }
+            outro => panic!("esperava produto inativo, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn adicionar_item_por_id_inexistente() {
+        let mut s = servico();
+        let c = ctx(Perfil::Caixa);
+        let view = s.iniciar_venda(&c, None).unwrap();
+        match s.adicionar_item_por_id(&c, view.id, 42, Qtd::UMA, None, None) {
+            Err(ErroServicoVenda::ProdutoNaoEncontrado { termo }) => {
+                assert_eq!(termo, "00042");
+            }
+            outro => panic!("esperava produto não encontrado, veio {outro:?}"),
+        }
     }
 }
