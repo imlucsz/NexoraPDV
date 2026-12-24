@@ -199,6 +199,7 @@ component LinhaTurno inherits Rectangle {
 export component CaixaScreen inherits Rectangle {
     // ---- snapshot formatado no Rust (nada aqui calcula regra) ----
     in property <bool>   aberto;
+    in property <bool>   indisponivel;
     in property <string> turno_txt;
     in property <string> aberto_em_txt;
     in property <string> operador_txt;   // operador logado (cabeçalho)
@@ -294,6 +295,11 @@ export component CaixaScreen inherits Rectangle {
         { k: "F6",  d: "movimentos" },
         { k: "ESC", d: "início" },
     ];
+    private property <[Dica]> dicas_indisponivel: [
+        { k: "F5",  d: "fechados" },
+        { k: "F6",  d: "movimentos" },
+        { k: "ESC", d: "início" },
+    ];
     private property <[Dica]> dicas_aberto: [
         { k: "F2",  d: "suprimento" },
         { k: "F3",  d: "sangria" },
@@ -364,7 +370,8 @@ export component CaixaScreen inherits Rectangle {
 
             // ---- tela base ----
             if event.text == Key.F2 {
-                if aberto { dialogo = 2; } else { root.ir_para_entrada(); }
+                if aberto { dialogo = 2; }
+                else if !indisponivel { root.ir_para_entrada(); }
             }
             else if event.text == Key.F3 { if aberto { dialogo = 3; } }
             else if event.text == Key.F4 { if aberto { dialogo = 4; } }
@@ -549,17 +556,19 @@ export component CaixaScreen inherits Rectangle {
                                 height: self.preferred-height;
                                 spacing: 8px;
                                 Text {
-                                    text: "Caixa fechado";
+                                    text: indisponivel ? "Caixa indisponível" : "Caixa fechado";
                                     font-family: Nx.f-head;
                                     font-size: 22px;
                                     font-weight: 700;
                                     color: Nx.fg;
                                 }
                                 Text {
-                                    text: "Abra o caixa para começar a vender.";
+                                    text: indisponivel ? "Não foi possível consultar o turno do caixa."
+                                        : "Abra o caixa para começar a vender.";
                                     font-family: Nx.f-body;
                                     font-size: 13px;
                                     color: Nx.fg-muted;
+                                    wrap: word-wrap;
                                 }
                             }
                         }
@@ -600,7 +609,7 @@ export component CaixaScreen inherits Rectangle {
 
                         // ações ancoradas embaixo
                         Rectangle { vertical-stretch: 1; }
-                        if !aberto : AcaoTecla {
+                        if !aberto && !indisponivel : AcaoTecla {
                             tecla: "F2";
                             rotulo: "ABRIR CAIXA";
                             primario: true;
@@ -797,7 +806,7 @@ export component CaixaScreen inherits Rectangle {
                     alignment: start;
                     padding-left: 20px;
                     spacing: 18px;
-                    for d in (aberto ? dicas_aberto : dicas_fechado) : HorizontalLayout {
+                    for d in (aberto ? dicas_aberto : indisponivel ? dicas_indisponivel : dicas_fechado) : HorizontalLayout {
                         spacing: 6px;
                         VerticalLayout {
                             alignment: center;

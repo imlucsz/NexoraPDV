@@ -148,6 +148,7 @@ export component AppWindow inherits Window {
     callback segunda_via_reimprimir <=> pdv.segunda_via_reimprimir;
 
     // ---- tela Caixa do dia (slice 05) — snapshot formatado no Rust ----
+    in property <bool>   caixa_indisponivel;
     in property <string> caixa_turno_txt;
     in property <string> caixa_aberto_em_txt;
     in property <string> caixa_operador_txt;      // quem abriu o turno
@@ -269,7 +270,8 @@ export component AppWindow inherits Window {
     if sessao_tela == "caixa" : CaixaScreen {
         width: 100%;
         height: 100%;
-        aberto: root.caixa_aberto;
+        aberto: root.caixa_aberto && !root.caixa_indisponivel;
+        indisponivel: root.caixa_indisponivel;
         turno_txt: root.caixa_turno_txt;
         aberto_em_txt: root.caixa_aberto_em_txt;
         operador_txt: root.usuario_txt + " · CAIXA 01";

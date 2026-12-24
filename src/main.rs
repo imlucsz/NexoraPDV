@@ -171,6 +171,7 @@ fn aplicar_caixa(app: &AppWindow, t: &CaixaTela) {
         .collect();
     app.set_caixa_turnos(ModelRc::new(VecModel::from(turnos)));
 
+    app.set_caixa_indisponivel(t.indisponivel);
     app.set_caixa_turno_txt(t.turno_txt.clone().into());
     app.set_caixa_aberto_em_txt(t.aberto_em_txt.clone().into());
     app.set_caixa_operador_txt(t.operador_txt.clone().into());
@@ -295,6 +296,7 @@ fn fingerprint_caixa(t: &CaixaTela) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     t.aberto.hash(&mut h);
+    t.indisponivel.hash(&mut h);
     t.turno_txt.hash(&mut h);
     t.aberto_em_txt.hash(&mut h);
     t.operador_txt.hash(&mut h);
