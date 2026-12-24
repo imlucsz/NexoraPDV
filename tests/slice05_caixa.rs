@@ -232,7 +232,6 @@ fn sangria_como_caixa_exige_gerente_no_ato() {
     );
 }
 
-
 // d2. O pedido de senha não é "negada": caixa pede sangria sem
 //     autorizante -> 1 "solicitada" e 0 "negada"; com o gerente no ato
 //     -> 1 "concedida" e 0 "negada".

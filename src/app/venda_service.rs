@@ -137,7 +137,6 @@ fn view_resolvida<R: RepositorioProduto>(
     Ok(view)
 }
 
-
 /// Como o produto da inclusão é resolvido — texto digitado/bipado ou o
 /// ID vindo da sugestão escolhida na busca por nome.
 enum BuscaProduto<'a> {
@@ -255,7 +254,14 @@ where
         preco_override: Option<Money>,
         auth: Option<&Autorizacao>,
     ) -> Result<VendaPdv, ErroServicoVenda> {
-        self.adicionar_item_resolvendo(ctx, venda_id, BuscaProduto::Codigo(codigo), quantidade, preco_override, auth)
+        self.adicionar_item_resolvendo(
+            ctx,
+            venda_id,
+            BuscaProduto::Codigo(codigo),
+            quantidade,
+            preco_override,
+            auth,
+        )
     }
 
     /// Inclusão pelo ID do cadastro — caminho da sugestão escolhida na
@@ -269,7 +275,14 @@ where
         preco_override: Option<Money>,
         auth: Option<&Autorizacao>,
     ) -> Result<VendaPdv, ErroServicoVenda> {
-        self.adicionar_item_resolvendo(ctx, venda_id, BuscaProduto::Id(produto_id), quantidade, preco_override, auth)
+        self.adicionar_item_resolvendo(
+            ctx,
+            venda_id,
+            BuscaProduto::Id(produto_id),
+            quantidade,
+            preco_override,
+            auth,
+        )
     }
 
     /// Corpo único das duas inclusões — a ordem das checagens não muda:

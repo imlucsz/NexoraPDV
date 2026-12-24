@@ -70,7 +70,10 @@ mod testes {
     struct AuditMem(Vec<EventoAuditoria>);
 
     impl Auditoria for AuditMem {
-        fn registrar(&mut self, evento: EventoAuditoria) -> Result<(), super::super::portas::ErroRepositorio> {
+        fn registrar(
+            &mut self,
+            evento: EventoAuditoria,
+        ) -> Result<(), super::super::portas::ErroRepositorio> {
             self.0.push(evento);
             Ok(())
         }

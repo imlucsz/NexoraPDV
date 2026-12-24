@@ -1070,7 +1070,11 @@ impl PdvBridge {
     /// Sugestão escolhida na busca — entra pelo ID do cadastro, não
     /// pelo texto: produto sem nenhum código entra igual, e nenhum
     /// código emprestado de outro produto resolve o item errado.
-    pub fn adicionar_sugestao(&mut self, produto_id: i64, qtd_txt: &str) -> Result<(), ErroServicoVenda> {
+    pub fn adicionar_sugestao(
+        &mut self,
+        produto_id: i64,
+        qtd_txt: &str,
+    ) -> Result<(), ErroServicoVenda> {
         self.erro.clear();
         let vid = self.rascunho_id().map_err(|e| self.falhar(e))?;
         let qtd_txt = if qtd_txt.trim().is_empty() {
