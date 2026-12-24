@@ -173,7 +173,9 @@ export component InicioScreen inherits Rectangle {
             if !em-sub && n-filhos() > 0 && cursor-menu >= 0 {
                 em-sub = true;
                 cursor-sub = 0;
-            } else if !em-sub {
+            } else {
+                // fora do submenu: próximo menu; dentro dele: também —
+                // sem isso o cursor morria nos pais de Utilitários
                 abrir-menu(mod(menu-aberto + 1, menus.length));
             }
         }
