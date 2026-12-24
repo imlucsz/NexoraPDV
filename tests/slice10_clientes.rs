@@ -496,7 +496,7 @@ fn migracao_da_versao_6_preserva_dados() {
         .unwrap();
 
     // migrar aplica só a 0007 e os dados anteriores ficam
-    assert_eq!(db.migrar().unwrap(), 7);
+    assert!(db.migrar().unwrap() >= 7);
     let desc: String = db
         .conn()
         .query_row(

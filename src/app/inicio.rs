@@ -162,16 +162,16 @@ pub fn menus() -> Vec<Menu> {
             id: "cadastros",
             titulo: "Cadastros",
             itens: vec![
-                folha("cadastros.produtos", "Produtos"),
+                folha_disponivel("cadastros.produtos", "Produtos"),
                 folha("cadastros.produtos-grade", "Produtos de Grade"),
                 folha_disponivel("cadastros.clientes", "Clientes"),
                 folha("cadastros.fornecedores", "Fornecedores"),
                 folha("cadastros.funcionarios", "Funcionários"),
                 folha_disponivel("cadastros.empresa", "Empresa"),
                 folha("cadastros.cargos", "Cargos"),
-                folha("cadastros.localizacoes", "Localizações de Itens"),
-                folha("cadastros.setores", "Setores"),
-                folha("cadastros.fabricantes", "Fabricantes / Marcas"),
+                folha_disponivel("cadastros.localizacoes", "Localizações de Itens"),
+                folha_disponivel("cadastros.setores", "Setores"),
+                folha_disponivel("cadastros.fabricantes", "Fabricantes / Marcas"),
                 pai(
                     "cadastros.exclusoes",
                     "Exclusões",
@@ -565,8 +565,12 @@ mod tests {
         assert_eq!(
             disponiveis,
             vec![
+                "cadastros.produtos",
                 "cadastros.clientes",
                 "cadastros.empresa",
+                "cadastros.localizacoes",
+                "cadastros.setores",
+                "cadastros.fabricantes",
                 "vendas.vender",
                 "financeiro.caixa-dia.gerenciar",
                 "financeiro.caixa-dia.fluxo",

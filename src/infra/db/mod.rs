@@ -7,6 +7,7 @@
 mod clientes_repo;
 mod config_repo;
 pub mod impressao_repo;
+mod produtos_repo;
 pub mod repositorios;
 pub mod usuarios_repo;
 
@@ -34,6 +35,7 @@ const MIGRACOES: &[&str] = &[
     include_str!("migrations/0005_turno_identidade.sql"),
     include_str!("migrations/0006_empresa_config.sql"),
     include_str!("migrations/0007_clientes.sql"),
+    include_str!("migrations/0008_produtos_cadastro.sql"),
 ];
 
 /// Handle da conexão SQLite da estação. Uma conexão por processo (fluxo
@@ -161,7 +163,7 @@ mod tests {
         assert_eq!(db.migrar().unwrap(), esperada);
         assert_eq!(db.versao_schema().unwrap(), esperada);
         // schema v1 (7 tabelas) + usuarios (0002) + impressao_fila (0003)
-        // + caixa (0004/0005) + configuracao (0006) + clientes (0007)
+        // + caixa (0004/0005) + configuracao (0006) + clientes (0007) + produtos (0008)
         let tabelas: i64 = db
             .conn()
             .query_row(
@@ -171,7 +173,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tabelas, 13);
+        assert_eq!(tabelas, 17);
         for nome in ["usuarios", "impressao_fila"] {
             let existe: i64 = db
                 .conn()
