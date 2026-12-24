@@ -200,8 +200,11 @@ export component DialogoEntrada inherits Rectangle {
     background: #000000a0;
     TouchArea { } // engole cliques — modal
 
+    // o botão continua visualmente preso ao valor preenchido, mas o
+    // ENTER sempre chega ao Rust — campo vazio volta com a mensagem de
+    // erro em vez de ser engolido em silêncio
     function tentar_prosseguir() {
-        if root.liberado { root.prosseguir(valor.texto); }
+        if root.pode_prosseguir { root.prosseguir(valor.texto); }
     }
 
     // foco inicial: turno quando o vendedor já veio escolhido (quase
