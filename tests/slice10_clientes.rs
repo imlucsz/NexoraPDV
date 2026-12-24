@@ -181,9 +181,17 @@ fn caixa_precisa_de_gerente_para_gravar_mas_consulta_livre() {
     assert_eq!(
         conta(
             &db,
-            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.negada'"
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.solicitada'"
         ),
         1
+    );
+    assert_eq!(
+        conta(
+            &db,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.negada'"
+        ),
+        0,
+        "pedido de senha não é negada"
     );
 
     // com autorização de gerente no ato: grava e audita a concessão

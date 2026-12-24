@@ -19,3 +19,5 @@ são coisas diferentes; toda autorização vai para o audit log.
 
 - Mais atrito deliberado em operação sensível — decisão de produto.
 - UI precisa de fluxo "chama o gerente" (senha/pin na hora).
+- O pedido de autorização grava "autorizacao.solicitada"; "negada" fica
+  para credencial recusada ou autorizante sem permissão.

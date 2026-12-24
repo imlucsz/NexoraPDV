@@ -9,6 +9,8 @@
 //! - A concessão não é auditada aqui: `venda_service::exigir` grava
 //!   "autorizacao.concedida" quando a autorização é efetivamente usada.
 //!   As negações gravam "autorizacao.negada" — payload SEM pin/hash.
+//!   O pedido de senha em si (operador sem autorizante) é auditado como
+//!   "autorizacao.solicitada" pelo `exigir`, não aqui.
 
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},

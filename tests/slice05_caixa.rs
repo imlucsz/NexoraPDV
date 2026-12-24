@@ -232,6 +232,35 @@ fn sangria_como_caixa_exige_gerente_no_ato() {
     );
 }
 
+
+// d2. O pedido de senha não é "negada": caixa pede sangria sem
+//     autorizante -> 1 "solicitada" e 0 "negada"; com o gerente no ato
+//     -> 1 "concedida" e 0 "negada".
+#[test]
+fn pedido_de_senha_grava_solicitada_e_nao_negada() {
+    let (tmp, mut sessao) = sessao_maria();
+    entrar_no_vender(&mut sessao, 1, "100");
+    sessao.aporte_caixa("50", "troco");
+    assert_eq!(sessao.caixa_erro(), "");
+
+    sessao.sangria_caixa("30", "deposito");
+    assert!(
+        sessao.caixa().exige_autorizacao,
+        "sangria de caixa tinha de pedir gerente"
+    );
+    let db = tmp.conexao();
+    assert_eq!(conta_evento(&db, "autorizacao.solicitada"), 1);
+    assert_eq!(conta_evento(&db, "autorizacao.negada"), 0);
+    assert_eq!(conta_evento(&db, "autorizacao.concedida"), 0);
+
+    sessao.autorizar_caixa("gerente", "9999");
+    assert_eq!(sessao.caixa_erro(), "", "erro: {}", sessao.caixa_erro());
+    assert!(!sessao.caixa().exige_autorizacao);
+    assert_eq!(conta_evento(&db, "autorizacao.concedida"), 1);
+    assert_eq!(conta_evento(&db, "autorizacao.negada"), 0);
+    assert_eq!(conta_evento(&db, "autorizacao.solicitada"), 1);
+}
+
 // e. Sangria sem motivo é recusada mesmo com saldo e permissão.
 #[test]
 fn sangria_sem_motivo_e_recusada() {

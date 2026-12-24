@@ -537,7 +537,7 @@ fn caso07_crash_recovery_do_rascunho() {
 // ------------------------------------------------------------ caso 8
 
 /// Autorização (ADR 0008): CAIXA + `cancelar_venda` sem `Autorizacao`
-/// -> `NaoAutorizado` + linha `autorizacao.negada` no audit_log; com
+/// -> `NaoAutorizado` + linha `autorizacao.solicitada` no audit_log; com
 /// gerente autorizando no ato -> ok + `autorizacao.concedida`.
 #[test]
 fn caso08_cancelar_venda_exige_autorizacao_de_gerente() {
@@ -549,7 +549,7 @@ fn caso08_cancelar_venda_exige_autorizacao_de_gerente() {
     svc.adicionar_item(&c, vid, "7891000100103", Qtd::UMA, None, None)
         .unwrap();
 
-    // 1) Sem autorização -> NaoAutorizado, e a negação vai ao audit_log.
+    // 1) Sem autorização -> NaoAutorizado, e o pedido vai ao audit_log.
     let r = svc.cancelar_venda(&c, vid, "cliente desistiu", None);
     assert!(
         matches!(r, Err(ErroServicoVenda::NaoAutorizado { .. })),
@@ -566,8 +566,17 @@ fn caso08_cancelar_venda_exige_autorizacao_de_gerente() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(evento, "autorizacao.negada");
-    assert_eq!(usuario, 100); // operador negado
+    assert_eq!(evento, "autorizacao.solicitada");
+    assert_eq!(usuario, 100); // operador que pediu
+    assert_eq!(
+        sql_i64(
+            &check,
+            "SELECT COUNT(*) FROM audit_log WHERE evento = 'autorizacao.negada'",
+            []
+        ),
+        0,
+        "pedido de senha não é negada"
+    );
 
     // A venda NÃO foi cancelada pela tentativa negada.
     assert_eq!(
