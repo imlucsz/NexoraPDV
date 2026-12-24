@@ -998,10 +998,11 @@ mod tests {
         let c = ctx(Perfil::Caixa);
         let vid = venda_com_coca(&mut s, &c);
 
-        // sem autorização -> negado + audit
+        // sem autorização -> pedido de senha auditado como solicitada
         let r = s.cancelar_venda(&c, vid, "teste", None);
         assert!(matches!(r, Err(ErroServicoVenda::NaoAutorizado { .. })));
-        assert!(s.repo.audit.contains(&"autorizacao.negada"));
+        assert!(s.repo.audit.contains(&"autorizacao.solicitada"));
+        assert!(!s.repo.audit.contains(&"autorizacao.negada"));
 
         // com gerente -> ok + audit concessão
         let auth = Autorizacao {

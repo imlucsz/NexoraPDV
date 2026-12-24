@@ -590,10 +590,12 @@ mod tests {
     #[test]
     fn sangria_de_caixa_exige_gerente() {
         let (mut s, c) = aberto();
-        // sem autorização: negado + audit, nada gravado
+        // sem autorização: pedido de senha auditado como solicitada,
+        // nada gravado
         let r = s.sangria(&c, Money::reais(10, 0), "deposito", None);
         assert!(matches!(r, Err(ErroCaixa::NaoAutorizado { .. })));
-        assert!(s.repo.audit.contains(&"autorizacao.negada"));
+        assert!(s.repo.audit.contains(&"autorizacao.solicitada"));
+        assert!(!s.repo.audit.contains(&"autorizacao.negada"));
         assert_eq!(s.repo.eventos_gravados, 0);
 
         // com gerente no ato: grava com autorizado_por
@@ -853,12 +855,13 @@ mod tests {
         assert!(!s.repo.audit.contains(&"autorizacao.negada"));
         assert_eq!(s.repo.eventos_gravados, 0);
         // a exigência continua valendo para valor válido: sangria dentro
-        // do saldo e sem autorização é negada com audit
+        // do saldo e sem autorização dispara o pedido de senha
         assert!(matches!(
             s.sangria(&c, Money::reais(10, 0), "deposito", None),
             Err(ErroCaixa::NaoAutorizado { .. })
         ));
-        assert!(s.repo.audit.contains(&"autorizacao.negada"));
+        assert!(s.repo.audit.contains(&"autorizacao.solicitada"));
+        assert!(!s.repo.audit.contains(&"autorizacao.negada"));
     }
 
     // ---------- exigência de turno na venda ----------
