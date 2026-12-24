@@ -148,6 +148,29 @@ fn validar_produto(
         }
     }
 
+    // unicidade cruzada: a busca da venda casa o termo nas duas colunas
+    // de uma vez, então o código de barras de um produto não pode ser o
+    // código interno de outro — dentro do mesmo cadastro pode repetir
+    for (coluna, codigo) in [
+        ("codigo_interno", &dados.codigo_barras),
+        ("codigo", &dados.codigo_interno),
+    ] {
+        if !codigo.is_empty()
+            && conn
+                .query_row(
+                    &format!(
+                        "SELECT EXISTS(SELECT 1 FROM produtos
+                          WHERE {coluna} <> '' AND {coluna} = ?1 AND id IS NOT ?2)"
+                    ),
+                    params![codigo, id],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(infra)?
+        {
+            return Err(ErroProduto::CodigoEmUso);
+        }
+    }
+
     let anteriores = anterior.map(|p| &p.dados);
     for (lista, selecionado, anterior, rotulo) in [
         (

@@ -258,7 +258,12 @@ fn caixa_consulta_mas_escrita_precisa_de_gerente_e_valida_antes() {
             acao: Acao::CadastrarProduto
         })
     ));
-    assert_eq!(contar_evento(&db, "autorizacao.negada"), 1);
+    assert_eq!(contar_evento(&db, "autorizacao.solicitada"), 1);
+    assert_eq!(
+        contar_evento(&db, "autorizacao.negada"),
+        0,
+        "pedido de senha não é negada"
+    );
     let mut usuarios = ServicoUsuarios::new(tmp.conexao());
     let auth = usuarios
         .autorizar(&operador, "gerente", "9999", Acao::CadastrarProduto)
@@ -394,6 +399,111 @@ fn venda_aceita_ambos_codigos_e_recusa_produto_indisponivel() {
             None
         )
         .is_ok());
+}
+
+#[test]
+fn produto_sem_codigo_e_achado_pelo_nome_e_entra_na_venda_pelo_id() {
+    let (tmp, mut db) = TempDb::novo();
+    let sem = produtos::cadastrar(
+        &mut db,
+        &gerente(),
+        DadosProduto {
+            codigo_barras: String::new(),
+            codigo_interno: String::new(),
+            descricao: "Pao frances".to_owned(),
+            preco_venda: Money(75),
+            ..dados()
+        },
+        None,
+    )
+    .unwrap();
+    let operador = caixa();
+    let mut venda = venda_de_teste(db);
+    let id = venda.iniciar_venda(&operador, None).unwrap().id;
+    // achado pelo nome mesmo sem nenhum código — e a escolha entra pelo ID
+    let hits = venda.buscar_produto("frances").unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].id, sem.id);
+    assert!(hits[0].codigo.is_empty());
+    let view = venda
+        .adicionar_item_por_id(&operador, id, hits[0].id, Qtd::UMA, None, None)
+        .unwrap();
+    assert_eq!(view.itens.last().unwrap().produto_id, sem.id);
+    let db = tmp.conexao();
+    assert_eq!(conta(&db, "venda_itens"), 1);
+}
+
+#[test]
+fn codigo_cruzado_com_outro_produto_e_recusado_nos_dois_sentidos() {
+    let (_tmp, mut db) = TempDb::novo();
+    produtos::cadastrar(&mut db, &gerente(), dados(), None).unwrap();
+    // dados(): barras 7891000010203, interno CAF_01
+
+    // cadastro: código interno igual ao código de barras de outro produto
+    let cruzado_interno = DadosProduto {
+        codigo_interno: "7891000010203".to_owned(),
+        codigo_barras: String::new(),
+        ..dados()
+    };
+    assert!(matches!(
+        produtos::cadastrar(&mut db, &gerente(), cruzado_interno, None),
+        Err(ErroProduto::CodigoEmUso)
+    ));
+    // cadastro: código de barras igual ao código interno de outro produto
+    let cruzado_barras = DadosProduto {
+        codigo_barras: "CAF_01".to_owned(),
+        codigo_interno: String::new(),
+        ..dados()
+    };
+    assert!(matches!(
+        produtos::cadastrar(&mut db, &gerente(), cruzado_barras, None),
+        Err(ErroProduto::CodigoEmUso)
+    ));
+
+    // alteração nos dois sentidos
+    let outro = produtos::cadastrar(
+        &mut db,
+        &gerente(),
+        DadosProduto {
+            codigo_interno: "OUTRO1".to_owned(),
+            codigo_barras: "7890000000001".to_owned(),
+            descricao: "Outro produto".to_owned(),
+            ..dados()
+        },
+        None,
+    )
+    .unwrap();
+    let para_interno_alheio = DadosProduto {
+        codigo_interno: "7891000010203".to_owned(),
+        ..outro.dados.clone()
+    };
+    assert!(matches!(
+        produtos::alterar(&mut db, &gerente(), outro.id, para_interno_alheio, None),
+        Err(ErroProduto::CodigoEmUso)
+    ));
+    let para_barras_alheio = DadosProduto {
+        codigo_barras: "CAF_01".to_owned(),
+        ..outro.dados.clone()
+    };
+    assert!(matches!(
+        produtos::alterar(&mut db, &gerente(), outro.id, para_barras_alheio, None),
+        Err(ErroProduto::CodigoEmUso)
+    ));
+
+    // o MESMO produto pode repetir o código nas duas colunas
+    let iguais = DadosProduto {
+        codigo_interno: "MESMO1".to_owned(),
+        codigo_barras: "MESMO1".to_owned(),
+        descricao: "Codigos iguais".to_owned(),
+        ..dados()
+    };
+    let salvo = produtos::cadastrar(&mut db, &gerente(), iguais, None).unwrap();
+    let repetido = DadosProduto {
+        codigo_interno: "MESMO1".to_owned(),
+        codigo_barras: "MESMO1".to_owned(),
+        ..salvo.dados.clone()
+    };
+    assert!(produtos::alterar(&mut db, &gerente(), salvo.id, repetido, None).is_ok());
 }
 
 #[test]

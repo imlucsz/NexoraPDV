@@ -141,6 +141,7 @@ pub struct CanceladoLinha {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProdutoHit {
+    pub id: i64,
     pub codigo: String,
     pub descricao: String,
     pub preco_txt: String,
@@ -1066,9 +1067,32 @@ impl PdvBridge {
         }
     }
 
-    /// Clique na sugestão = adicionar 1 un do código.
-    pub fn selecionar_sugestao(&mut self, codigo: &str) -> Result<(), ErroServicoVenda> {
-        self.adicionar_item(codigo, "1")
+    /// Sugestão escolhida na busca — entra pelo ID do cadastro, não
+    /// pelo texto: produto sem nenhum código entra igual, e nenhum
+    /// código emprestado de outro produto resolve o item errado.
+    pub fn adicionar_sugestao(&mut self, produto_id: i64, qtd_txt: &str) -> Result<(), ErroServicoVenda> {
+        self.erro.clear();
+        let vid = self.rascunho_id().map_err(|e| self.falhar(e))?;
+        let qtd_txt = if qtd_txt.trim().is_empty() {
+            "1"
+        } else {
+            qtd_txt
+        };
+        let qtd = parse_qtd_ptbr(qtd_txt).map_err(|e| self.falhar(e))?;
+        let ctx = self.ctx_usuario();
+        match self.servico(|s| s.adicionar_item_por_id(&ctx, vid, produto_id, qtd, None, None)) {
+            Ok(view) => {
+                self.view = Some(view);
+                self.sugestoes.clear();
+                Ok(())
+            }
+            Err(e) => Err(self.falhar(e)),
+        }
+    }
+
+    /// Clique na sugestão = adicionar 1 un pelo ID.
+    pub fn selecionar_sugestao(&mut self, produto_id: i64) -> Result<(), ErroServicoVenda> {
+        self.adicionar_sugestao(produto_id, "1")
     }
 
     /// F2 — exige `Acao::CancelarItem`; `NaoAutorizado` abre o modal.
@@ -1504,6 +1528,7 @@ impl PdvBridge {
                 .sugestoes
                 .iter()
                 .map(|p| ProdutoHit {
+                    id: p.id,
                     codigo: p.codigo.clone(),
                     descricao: p.descricao.clone(),
                     preco_txt: p.preco.to_string(),
@@ -1731,6 +1756,21 @@ mod tests {
         assert_eq!(t.operador_txt, "MARIA");
         assert_eq!(t.usuario_txt, "MARIA");
         assert!(!t.processando);
+    }
+
+    #[test]
+    fn adicionar_sugestao_entra_pelo_id_e_limpa_a_busca() {
+        let mut b = bridge_demo();
+        b.buscar("7894900011517").unwrap();
+        let t = b.snapshot();
+        assert_eq!(t.sugestoes.len(), 1);
+        let id = t.sugestoes[0].id;
+        assert!(id > 0);
+        b.adicionar_sugestao(id, "2").unwrap();
+        let t = b.snapshot();
+        assert_eq!(t.itens.len(), 1);
+        assert!(t.sugestoes.is_empty());
+        assert_eq!(t.total_txt, "R$ 17,98");
     }
 
     #[test]

@@ -64,6 +64,8 @@ pub enum ErroProduto {
     CodigoInternoDuplicado,
     #[error("Já existe um produto com este código de barras.")]
     CodigoBarrasDuplicado,
+    #[error("Este código já é usado por outro produto.")]
+    CodigoEmUso,
     #[error("Já existe um cadastro com este nome.")]
     NomeDuplicado,
     #[error("O item selecionado em {0} não está disponível.")]

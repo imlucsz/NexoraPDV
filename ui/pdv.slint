@@ -57,6 +57,7 @@ export struct PdvCanceladoLinha {
 }
 
 export struct PdvProdutoHit {
+    id:          int,
     codigo:      string,
     descricao:   string,
     preco_txt:   string, // "R$ 8,99"
@@ -803,7 +804,8 @@ export component PdvScreen inherits Rectangle {
     // ---- callbacks da fronteira com o Rust ----
     callback buscar(string);                  // texto do campo busca
     callback adicionar_item(string, string);  // codigo, qtd_txt
-    callback selecionar_sugestao(string);     // codigo
+    callback adicionar_sugestao(int, string); // id do produto, qtd_txt
+    callback selecionar_sugestao(int);        // id do produto
     callback cancelar_item(string);           // item_id
     callback desconto_item(string, string);   // item_id, valor_txt (R$ ou %)
     callback adicionar_pagamento(int, string);// forma, valor_txt — finalização
@@ -897,18 +899,10 @@ export component PdvScreen inherits Rectangle {
         s == "CANCELADA"  ? Nx.danger : Nx.fg-muted
     }
 
-    // Código que vai para adicionar_item: sugestão destacada (se houver)
-    // ou o que está digitado no campo (bipe/EAN direto).
     // Foco no campo de busca — chamada pela janela quando o PDV volta a
     // ser a tela ativa (login -> pdv); a venda nasce pronta para o bipe.
     public function ativar() {
         busca.focar();
-    }
-
-    function codigo_alvo() -> string {
-        return sugestoes.length > 0
-            ? sugestoes[min(sug_sel, sugestoes.length - 1)].codigo
-            : busca.texto;
     }
 
     function confirmar_busca() {
@@ -930,7 +924,11 @@ export component PdvScreen inherits Rectangle {
             // "+": adiciona e já abre o desconto do item recém-incluído.
             // Só abre se a linha realmente entrou (o serviço pode recusar).
             antes = itens.length;
-            adicionar_item(codigo_alvo(), qtd.texto);
+            if sugestoes.length > 0 {
+                adicionar_sugestao(sugestoes[min(sug_sel, sugestoes.length - 1)].id, qtd.texto);
+            } else {
+                adicionar_item(busca.texto, qtd.texto);
+            }
             modo = 0;
             busca.texto = "";
             qtd.texto = "1";
@@ -951,7 +949,11 @@ export component PdvScreen inherits Rectangle {
             busca.texto = "";
             return;
         }
-        adicionar_item(codigo_alvo(), qtd.texto);
+        if sugestoes.length > 0 {
+            adicionar_sugestao(sugestoes[min(sug_sel, sugestoes.length - 1)].id, qtd.texto);
+        } else {
+            adicionar_item(busca.texto, qtd.texto);
+        }
         busca.texto = "";
         qtd.texto = "1";
         sug_sel = 0;
@@ -1703,7 +1705,7 @@ export component PdvScreen inherits Rectangle {
                                 for hit[i] in sugestoes : LinhaSugestao {
                                     hit: hit;
                                     ativo: i == sug_sel;
-                                    clicou => { selecionar_sugestao(hit.codigo); }
+                                    clicou => { selecionar_sugestao(hit.id); }
                                 }
                             }
                         }

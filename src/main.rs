@@ -62,11 +62,17 @@ fn aplicar(app: &AppWindow, t: &PdvTela) {
     let hits: Vec<PdvProdutoHit> = t
         .sugestoes
         .iter()
-        .map(|p| PdvProdutoHit {
-            codigo: p.codigo.clone().into(),
-            descricao: p.descricao.clone().into(),
-            preco_txt: p.preco_txt.clone().into(),
-            estoque_txt: p.estoque_txt.clone().into(),
+        .filter_map(|p| {
+            // id fora da faixa do int da UI: a linha some em vez de
+            // adicionar o produto errado — nunca panic em caminho de uso
+            let id = i32::try_from(p.id).ok()?;
+            Some(PdvProdutoHit {
+                id,
+                codigo: p.codigo.clone().into(),
+                descricao: p.descricao.clone().into(),
+                preco_txt: p.preco_txt.clone().into(),
+                estoque_txt: p.estoque_txt.clone().into(),
+            })
         })
         .collect();
     app.set_sugestoes(ModelRc::new(VecModel::from(hits)));
@@ -706,10 +712,21 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let (sessao, weak) = (sessao.clone(), app.as_weak());
-        app.on_selecionar_sugestao(move |codigo| {
+        app.on_selecionar_sugestao(move |produto_id| {
             if let Some(app) = weak.upgrade() {
                 com_bridge(&sessao, |pdv| {
-                    let _ = pdv.selecionar_sugestao(&codigo);
+                    let _ = pdv.selecionar_sugestao(i64::from(produto_id));
+                });
+                pos_callback(&app, &sessao);
+            }
+        });
+    }
+    {
+        let (sessao, weak) = (sessao.clone(), app.as_weak());
+        app.on_adicionar_sugestao(move |produto_id, qtd| {
+            if let Some(app) = weak.upgrade() {
+                com_bridge(&sessao, |pdv| {
+                    let _ = pdv.adicionar_sugestao(i64::from(produto_id), &qtd);
                 });
                 pos_callback(&app, &sessao);
             }
