@@ -181,7 +181,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-São 369 testes: regras de domínio, serviços com SQLite real, sessão, caixa,
+São 375 testes: regras de domínio, serviços com SQLite real, sessão, caixa,
 teclas e pagamento.
 
 ## Pastas
