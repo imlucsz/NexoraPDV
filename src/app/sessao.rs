@@ -39,7 +39,7 @@ use super::portas::{
 use super::seed::seed_demo;
 use super::ui_bridge::{fmt_money_sem_simbolo, forma_nome};
 use super::ui_bridge::{ErroBridge, PdvBridge, ESTACAO_ID};
-use super::usuarios::ServicoUsuarios;
+use super::usuarios::{ErroAuth, ServicoUsuarios};
 use super::venda_service::OpContexto;
 
 mod clientes_tela;
@@ -65,8 +65,30 @@ pub enum FuncaoPdv {
 /// Operação de função guardada enquanto o gerente não autoriza no ato.
 #[derive(Debug, Clone)]
 enum PendenteFuncao {
-    Sangria(Money, String),
+    Sangria(PendenteSangria),
     Data(NaiveDate),
+}
+
+#[derive(Debug, Clone)]
+struct PendenteSangria {
+    valor: Money,
+    motivo: String,
+}
+
+impl PendenteSangria {
+    fn motivo_autorizacao(&self) -> String {
+        format!("Sangria de {} — {}", self.valor, self.motivo)
+    }
+}
+
+enum ResultadoSangria {
+    Registrada(Money),
+    Pendente(PendenteSangria),
+}
+
+enum FalhaSangriaAutorizada {
+    Autorizacao(ErroAuth),
+    Movimento(ErroCaixa),
 }
 
 /// Estado da 2ª via: o cupom encontrado e as mensagens do diálogo.
@@ -237,7 +259,7 @@ pub struct Sessao {
     caixa_rev: u64,
     /// Sangria guardada enquanto o gerente não autoriza no ato — mesmo
     /// fluxo da autorização pendente do PDV.
-    caixa_pendente: Option<(Money, String)>,
+    caixa_pendente: Option<PendenteSangria>,
     /// Resultado do último fechamento confirmado (calculado, contado,
     /// diferença) — exibido no diálogo de resultado até o CONCLUIR.
     fechamento_resultado: Option<(Money, Money, Money)>,
@@ -1229,7 +1251,7 @@ impl Sessao {
             autorizacao_motivo: self
                 .caixa_pendente
                 .as_ref()
-                .map_or(String::new(), |(v, m)| format!("Sangria de {} — {}", v, m)),
+                .map_or_else(String::new, PendenteSangria::motivo_autorizacao),
             fechamento: self
                 .fechamento_resultado
                 .map(|(calc, cont, dif)| (calc.to_string(), cont.to_string(), dif.to_string())),
@@ -1327,22 +1349,72 @@ impl Sessao {
         tela
     }
 
+    fn executar_aporte(
+        &mut self,
+        valor_txt: &str,
+        descricao: &str,
+    ) -> Option<Result<Money, String>> {
+        let ctx = self.ctx_caixa()?;
+        let valor = match parse_money_ptbr(valor_txt) {
+            Ok(v) => v,
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        Some(
+            self.caixa_svc
+                .aporte(&ctx, valor, descricao, None)
+                .map(|_| valor)
+                .map_err(|e| e.to_string()),
+        )
+    }
+
+    fn executar_sangria(
+        &mut self,
+        valor_txt: &str,
+        motivo: &str,
+    ) -> Option<Result<ResultadoSangria, String>> {
+        let ctx = self.ctx_caixa()?;
+        let valor = match parse_money_ptbr(valor_txt) {
+            Ok(v) => v,
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        Some(match self.caixa_svc.sangria(&ctx, valor, motivo, None) {
+            Ok(_) => Ok(ResultadoSangria::Registrada(valor)),
+            Err(ErroCaixa::NaoAutorizado { .. }) => {
+                Ok(ResultadoSangria::Pendente(PendenteSangria {
+                    valor,
+                    motivo: motivo.to_string(),
+                }))
+            }
+            Err(e) => Err(e.to_string()),
+        })
+    }
+
+    fn autorizar_e_reaplicar_sangria(
+        &mut self,
+        pendente: &PendenteSangria,
+        login: &str,
+        senha: &str,
+    ) -> Option<Result<(), FalhaSangriaAutorizada>> {
+        let ctx = self.ctx_caixa()?;
+        let auth = match self.usuarios.autorizar(&ctx, login, senha, Acao::Sangria) {
+            Ok(a) => a,
+            Err(e) => return Some(Err(FalhaSangriaAutorizada::Autorizacao(e))),
+        };
+        Some(
+            self.caixa_svc
+                .sangria(&ctx, pendente.valor, &pendente.motivo, Some(&auth))
+                .map(|_| ())
+                .map_err(FalhaSangriaAutorizada::Movimento),
+        )
+    }
+
     /// F2 com caixa aberto — suprimento (aporte) em dinheiro.
     pub fn aporte_caixa(&mut self, valor_txt: &str, descricao: &str) {
         self.caixa_erro.clear();
-        let Some(ctx) = self.ctx_caixa() else {
-            return;
-        };
-        let valor = match parse_money_ptbr(valor_txt) {
-            Ok(v) => v,
-            Err(e) => {
-                self.caixa_erro = e.to_string();
-                return;
-            }
-        };
-        match self.caixa_svc.aporte(&ctx, valor, descricao, None) {
-            Ok(_) => self.caixa_rev += 1,
-            Err(e) => self.caixa_erro = e.to_string(),
+        match self.executar_aporte(valor_txt, descricao) {
+            Some(Ok(_)) => self.caixa_rev += 1,
+            Some(Err(e)) => self.caixa_erro = e,
+            None => {}
         }
     }
 
@@ -1351,22 +1423,11 @@ impl Sessao {
     /// de venda no PDV.
     pub fn sangria_caixa(&mut self, valor_txt: &str, motivo: &str) {
         self.caixa_erro.clear();
-        let Some(ctx) = self.ctx_caixa() else {
-            return;
-        };
-        let valor = match parse_money_ptbr(valor_txt) {
-            Ok(v) => v,
-            Err(e) => {
-                self.caixa_erro = e.to_string();
-                return;
-            }
-        };
-        match self.caixa_svc.sangria(&ctx, valor, motivo, None) {
-            Ok(_) => self.caixa_rev += 1,
-            Err(ErroCaixa::NaoAutorizado { .. }) => {
-                self.caixa_pendente = Some((valor, motivo.to_string()));
-            }
-            Err(e) => self.caixa_erro = e.to_string(),
+        match self.executar_sangria(valor_txt, motivo) {
+            Some(Ok(ResultadoSangria::Registrada(_))) => self.caixa_rev += 1,
+            Some(Ok(ResultadoSangria::Pendente(pendente))) => self.caixa_pendente = Some(pendente),
+            Some(Err(e)) => self.caixa_erro = e,
+            None => {}
         }
     }
 
@@ -1379,24 +1440,20 @@ impl Sessao {
             self.caixa_erro.clear();
             return;
         }
-        let Some(ctx) = self.ctx_caixa() else {
+        let Some(pendente) = self.caixa_pendente.take() else {
             return;
         };
-        let Some((valor, motivo)) = self.caixa_pendente.clone() else {
-            return;
-        };
-        let auth = match self.usuarios.autorizar(&ctx, login, senha, Acao::Sangria) {
-            Ok(a) => a,
-            Err(e) => {
-                self.caixa_erro = e.to_string(); // modal continua aberto
-                return;
+        match self.autorizar_e_reaplicar_sangria(&pendente, login, senha) {
+            Some(Ok(())) => {
+                self.caixa_erro.clear();
+                self.caixa_rev += 1;
             }
-        };
-        self.caixa_erro.clear();
-        self.caixa_pendente = None;
-        match self.caixa_svc.sangria(&ctx, valor, &motivo, Some(&auth)) {
-            Ok(_) => self.caixa_rev += 1,
-            Err(e) => self.caixa_erro = e.to_string(),
+            Some(Err(FalhaSangriaAutorizada::Autorizacao(e))) => {
+                self.caixa_pendente = Some(pendente);
+                self.caixa_erro = e.to_string();
+            }
+            Some(Err(FalhaSangriaAutorizada::Movimento(e))) => self.caixa_erro = e.to_string(),
+            None => self.caixa_pendente = Some(pendente),
         }
     }
 
@@ -1597,29 +1654,23 @@ impl Sessao {
 
     // ---- entrada e retirada — mesmas regras da tela Caixa ----
 
+    fn concluir_movimento_funcoes(&mut self, msg: &str) {
+        self.fechar_funcoes();
+        if let Some(pdv) = self.pdv.as_mut() {
+            pdv.aviso_informativo(msg);
+        }
+    }
+
     /// F2 — suprimento pelo painel de funções. Mesma validação e mesma
     /// ordem da tela Caixa; sucesso volta à venda com o aviso.
     pub fn funcoes_aporte(&mut self, valor_txt: &str, descricao: &str) {
         self.funcoes_erro.clear();
-        let Some(ctx) = self.ctx_caixa() else {
-            return;
-        };
-        let valor = match parse_money_ptbr(valor_txt) {
-            Ok(v) => v,
-            Err(e) => {
-                self.funcoes_erro = e.to_string();
-                return;
+        match self.executar_aporte(valor_txt, descricao) {
+            Some(Ok(valor)) => {
+                self.concluir_movimento_funcoes(&format!("Entrada registrada: {valor}"));
             }
-        };
-        match self.caixa_svc.aporte(&ctx, valor, descricao, None) {
-            Ok(_) => {
-                let msg = format!("Entrada registrada: {valor}");
-                self.fechar_funcoes();
-                if let Some(pdv) = self.pdv.as_mut() {
-                    pdv.aviso_informativo(&msg);
-                }
-            }
-            Err(e) => self.funcoes_erro = e.to_string(),
+            Some(Err(e)) => self.funcoes_erro = e,
+            None => {}
         }
     }
 
@@ -1628,29 +1679,16 @@ impl Sessao {
     /// porque é o serviço quem valida primeiro.
     pub fn funcoes_sangria(&mut self, valor_txt: &str, motivo: &str) {
         self.funcoes_erro.clear();
-        let Some(ctx) = self.ctx_caixa() else {
-            return;
-        };
-        let valor = match parse_money_ptbr(valor_txt) {
-            Ok(v) => v,
-            Err(e) => {
-                self.funcoes_erro = e.to_string();
-                return;
+        match self.executar_sangria(valor_txt, motivo) {
+            Some(Ok(ResultadoSangria::Registrada(valor))) => {
+                self.concluir_movimento_funcoes(&format!("Retirada registrada: {valor}"));
             }
-        };
-        match self.caixa_svc.sangria(&ctx, valor, motivo, None) {
-            Ok(_) => {
-                let msg = format!("Retirada registrada: {valor}");
-                self.fechar_funcoes();
-                if let Some(pdv) = self.pdv.as_mut() {
-                    pdv.aviso_informativo(&msg);
-                }
+            Some(Ok(ResultadoSangria::Pendente(pendente))) => {
+                self.funcoes_motivo = pendente.motivo_autorizacao();
+                self.funcoes_pendente = Some(PendenteFuncao::Sangria(pendente));
             }
-            Err(ErroCaixa::NaoAutorizado { .. }) => {
-                self.funcoes_pendente = Some(PendenteFuncao::Sangria(valor, motivo.to_string()));
-                self.funcoes_motivo = format!("Autorizar a retirada de {valor}");
-            }
-            Err(e) => self.funcoes_erro = e.to_string(),
+            Some(Err(e)) => self.funcoes_erro = e,
+            None => {}
         }
     }
 
@@ -1663,39 +1701,45 @@ impl Sessao {
             self.funcoes_erro.clear();
             return;
         }
-        let Some(ctx) = self.ctx_caixa() else {
-            return;
-        };
         let Some(pendente) = self.funcoes_pendente.clone() else {
             return;
         };
-        let acao = match pendente {
-            PendenteFuncao::Sangria(..) => Acao::Sangria,
-            PendenteFuncao::Data(..) => Acao::AlterarDataVenda,
-        };
-        let auth = match self.usuarios.autorizar(&ctx, login, senha, acao) {
-            Ok(a) => a,
-            Err(e) => {
-                self.funcoes_erro = e.to_string();
-                return;
-            }
-        };
-        self.funcoes_erro.clear();
-        self.funcoes_pendente = None;
         match pendente {
-            PendenteFuncao::Sangria(valor, motivo) => {
-                match self.caixa_svc.sangria(&ctx, valor, &motivo, Some(&auth)) {
-                    Ok(_) => {
-                        let msg = format!("Retirada registrada: {valor}");
-                        self.fechar_funcoes();
-                        if let Some(pdv) = self.pdv.as_mut() {
-                            pdv.aviso_informativo(&msg);
-                        }
+            PendenteFuncao::Sangria(pendente) => {
+                self.funcoes_pendente = None;
+                match self.autorizar_e_reaplicar_sangria(&pendente, login, senha) {
+                    Some(Ok(())) => {
+                        self.concluir_movimento_funcoes(&format!(
+                            "Retirada registrada: {}",
+                            pendente.valor
+                        ));
                     }
-                    Err(e) => self.funcoes_erro = e.to_string(),
+                    Some(Err(FalhaSangriaAutorizada::Autorizacao(e))) => {
+                        self.funcoes_pendente = Some(PendenteFuncao::Sangria(pendente));
+                        self.funcoes_erro = e.to_string();
+                    }
+                    Some(Err(FalhaSangriaAutorizada::Movimento(e))) => {
+                        self.funcoes_erro = e.to_string();
+                    }
+                    None => self.funcoes_pendente = Some(PendenteFuncao::Sangria(pendente)),
                 }
             }
             PendenteFuncao::Data(data) => {
+                let Some(ctx) = self.ctx_caixa() else {
+                    return;
+                };
+                let auth = match self
+                    .usuarios
+                    .autorizar(&ctx, login, senha, Acao::AlterarDataVenda)
+                {
+                    Ok(a) => a,
+                    Err(e) => {
+                        self.funcoes_erro = e.to_string();
+                        return;
+                    }
+                };
+                self.funcoes_erro.clear();
+                self.funcoes_pendente = None;
                 self.aplicar_data_venda(data, auth.autorizante_id);
             }
         }
