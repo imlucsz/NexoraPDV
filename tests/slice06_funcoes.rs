@@ -158,6 +158,32 @@ fn entrada_valor_zero_recusada_com_texto_do_slice05() {
 // ---- 4. retirada: gerente, senha errada, saldo insuficiente antes ----
 
 #[test]
+fn retirada_mostra_o_mesmo_motivo_na_autorizacao_do_caixa_e_do_pdv() {
+    let (_tmp, mut sessao) = sessao_no_pdv();
+    sessao.voltar_inicio();
+    sessao.acionar_menu("financeiro.caixa-dia.retiradas");
+    assert_eq!(sessao.tela(), TelaSessao::Caixa);
+    sessao.sangria_caixa("30,00", "depósito no banco");
+    let caixa = sessao.caixa();
+    assert!(caixa.exige_autorizacao);
+    sessao.autorizar_caixa("", "");
+    assert!(!sessao.caixa().exige_autorizacao);
+
+    sessao.voltar_inicio();
+    entrar_no_vender(&mut sessao, 1, "100");
+    sessao.tecla("CTRL+F");
+    sessao.tecla("F3");
+    assert_eq!(sessao.funcoes_camada(), "retirada");
+    sessao.funcoes_sangria("30,00", "depósito no banco");
+    assert!(sessao.funcoes_exige_autorizacao());
+    assert_eq!(
+        caixa.autorizacao_motivo,
+        "Sangria de R$ 30,00 — depósito no banco"
+    );
+    assert_eq!(sessao.funcoes_motivo(), caixa.autorizacao_motivo);
+}
+
+#[test]
 fn retirada_como_caixa_fluxo_completo_de_autorizacao() {
     let (_tmp, mut sessao) = sessao_no_pdv();
     sessao.tecla("CTRL+F");
@@ -165,7 +191,10 @@ fn retirada_como_caixa_fluxo_completo_de_autorizacao() {
     assert_eq!(sessao.funcoes_camada(), "retirada");
     sessao.funcoes_sangria("30,00", "depósito no banco");
     assert!(sessao.funcoes_exige_autorizacao(), "caixa pede gerente");
-    assert_eq!(sessao.funcoes_motivo(), "Autorizar a retirada de R$ 30,00");
+    assert_eq!(
+        sessao.funcoes_motivo(),
+        "Sangria de R$ 30,00 — depósito no banco"
+    );
 
     // senha errada: modal segue, nada gravado
     let movs = sessao.caixa().movimentos.len();
